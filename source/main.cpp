@@ -308,6 +308,8 @@ static void recalcular_pjs() {
         return strcasecmp(nombre_pj(a).c_str(), nombre_pj(b).c_str()) < 0;
     });
 }
+static std::set<string> g_favs;    // personajes favoritos
+static string g_busca;             // texto de busqueda (en minusculas)
 static void recalcular_mods_lista() {
     g_lista_mods.clear();
     for (size_t i = 0; i < mods.size(); i++) {
@@ -472,8 +474,6 @@ static const char* FILTRO_TXT[4][2] = {
     {"todos", "all"}, {"con choque", "clashing"}, {"con mods", "with mods"}, {"sin mods", "no mods"}};
 static vector<string> g_pjs_f;
 static int g_pj_idx = 0;  // para volver al mismo personaje con B
-static std::set<string> g_favs;    // personajes favoritos
-static string g_busca;             // texto de busqueda (en minusculas)
 static void cargar_favs() {
     g_favs.clear();
     string s = leer(string(ROOT) + "switch/UltimateModChanger/favoritos.txt");
