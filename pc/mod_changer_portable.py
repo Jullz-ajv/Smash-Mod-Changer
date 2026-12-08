@@ -718,6 +718,37 @@ TR.update({
      "You can pick it now or leave it for later. You can always change everything with the "
      "⚙ Settings button."),
 })
+TR.update({
+    "📥 Instalar mod (.zip)": "📥 Install mod (.zip)",
+    "Elige uno o más mods (.zip/.rar/.7z)": "Pick one or more mods (.zip/.rar/.7z)",
+    "Comprimidos": "Archives",
+    "Instalados": "Installed",
+    "Ya estaban": "Already there",
+    "No pude": "Couldn't",
+    "No hice nada.": "Nothing done.",
+    "Instalar mod": "Install mod",
+    "Quedaron en tu base del PC. Usa 'Copiar del PC' para pasarlos a la SD.":
+        "They're now in your PC base. Use 'Copy from PC' to send them to the SD.",
+    # exportar / importar perfil
+    "📤 Exportar perfil": "📤 Export profile",
+    "📥 Importar perfil": "📥 Import profile",
+    "Exportar perfil": "Export profile",
+    "Importar perfil": "Import profile",
+    "Guardar perfil como...": "Save profile as...",
+    "Elige un perfil exportado": "Pick an exported profile",
+    "Primero carga la SD y abre un perfil.": "First load the SD and open a profile.",
+    "Este perfil no tiene mods activos.": "This profile has no active mods.",
+    "Perfil exportado": "Profile exported",
+    "Guardé el perfil con {n} mod(s) en:\n{p}": "Saved the profile with {n} mod(s) in:\n{p}",
+    "No pude leer ese archivo de perfil.": "I couldn't read that profile file.",
+    "Importar a este perfil": "Import into this profile",
+    "Activé {n} mod(s) de tu SD.": "Enabled {n} mod(s) from your SD.",
+    "No encontré estos mods en tu SD (instálalos primero):": "I didn't find these mods on your SD (install them first):",
+    "Nada que importar.": "Nothing to import.",
+    "Buscando actualización...": "Checking for updates...",
+    "La descarga quedó incompleta (el tamaño no coincide). Intenta de nuevo.":
+        "The download is incomplete (size mismatch). Try again.",
+})
 
 
 def L(s):
@@ -1284,6 +1315,16 @@ class Gestor(tk.Tk):
         barra_oscura(self)
         self.after(100, self.cargar_sd)
         self.after(2500, lambda: self.buscar_actualizacion(True))   # chequeo silencioso de updates
+        # arrastrar un .zip/.rar/.7z a la ventana para instalarlo (si windnd esta disponible)
+        try:
+            import windnd
+
+            def _soltar(files):
+                rutas = [f.decode("utf-8", "ignore") if isinstance(f, (bytes, bytearray)) else str(f) for f in files]
+                self.instalar_desde_zip(rutas)
+            windnd.hook_dropfiles(self, func=_soltar)
+        except Exception:
+            pass
         if not self.cfg.get("configurado"):
             self.after(500, self.wizard_primera_vez)
 
@@ -1652,6 +1693,8 @@ class Gestor(tk.Tk):
                             command=self.refrescar_lista).pack(side="left", padx=3)
         ttk.Button(filtro, text="Desmarcar visibles", command=lambda: self.marcar_visibles(False)).pack(side="right", padx=self.px(4))
         ttk.Button(filtro, text="Marcar visibles", command=lambda: self.marcar_visibles(True)).pack(side="right", padx=self.px(4))
+        ttk.Button(filtro, text="📤 Exportar perfil", command=self.exportar_perfil).pack(side="right", padx=self.px(12))
+        ttk.Button(filtro, text="📥 Importar perfil", command=self.importar_perfil).pack(side="right", padx=self.px(4))
 
         zona = ttk.Frame(tab)
         zona.pack(fill="both", expand=True)
@@ -1943,6 +1986,65 @@ class Gestor(tk.Tk):
         self.cambios = True
         self._post_cambio()
 
+    def exportar_perfil(self):
+        if not self.mods or not self.activo:
+            messagebox.showinfo("Exportar perfil", "Primero carga la SD y abre un perfil.")
+            return
+        activos = sorted(self.marcados)
+        if not activos:
+            messagebox.showinfo("Exportar perfil", "Este perfil no tiene mods activos.")
+            return
+        nom = re.sub(r'[\\/:*?"<>|]', "", self.activo) or "perfil"
+        f = filedialog.asksaveasfilename(
+            title=L("Guardar perfil como..."), defaultextension=".umcprofile",
+            initialfile=f"{nom}.umcprofile",
+            filetypes=[("Ultimate Mod Changer", "*.umcprofile"), (L("Todos"), "*.*")])
+        if not f:
+            return
+        try:
+            with open(f, "w", encoding="utf-8") as fh:
+                json.dump({"app": "UltimateModChanger", "perfil": self.activo, "mods": activos},
+                          fh, ensure_ascii=False, indent=2)
+        except Exception as e:
+            messagebox.showerror("Error", str(e))
+            return
+        messagebox.showinfo("Perfil exportado", L("Guardé el perfil con {n} mod(s) en:\n{p}").format(n=len(activos), p=f))
+
+    def importar_perfil(self):
+        if not self.mods or not self.activo:
+            messagebox.showinfo("Importar perfil", "Primero carga la SD y abre un perfil.")
+            return
+        f = filedialog.askopenfilename(
+            title=L("Elige un perfil exportado"),
+            filetypes=[("Ultimate Mod Changer", "*.umcprofile"), (L("Todos"), "*.*")])
+        if not f:
+            return
+        try:
+            with open(f, encoding="utf-8") as fh:
+                d = json.load(fh)
+            nombres = d.get("mods") if isinstance(d, dict) else d
+            nombres = [str(x) for x in nombres]
+        except Exception:
+            messagebox.showerror("Importar perfil", "No pude leer ese archivo de perfil.")
+            return
+        if not nombres:
+            messagebox.showinfo("Importar perfil", "Nada que importar.")
+            return
+        tengo = set(self.mods)
+        activar = [n for n in nombres if n in tengo]
+        faltan = [n for n in nombres if n not in tengo]
+        for n in activar:
+            self.marcados.add(n)
+        if activar:
+            self.cambios = True
+            self._post_cambio()
+        msg = L("Activé {n} mod(s) de tu SD.").format(n=len(activar))
+        if faltan:
+            msg += "\n\n" + L("No encontré estos mods en tu SD (instálalos primero):") + "\n  • " + "\n  • ".join(faltan[:40])
+            if len(faltan) > 40:
+                msg += f"\n  … (+{len(faltan) - 40})"
+        messagebox.showinfo("Importar a este perfil", msg)
+
     def _post_cambio(self):
         self.refrescar_lista()
         self.refrescar_efectos()
@@ -2081,6 +2183,7 @@ class Gestor(tk.Tk):
         ttk.Checkbutton(top, text="Solo los que faltan en la SD", variable=self.var_faltan,
                         command=lambda: self.refrescar_pc()).pack(side="left", padx=(12, 0))
         ttk.Button(top, text="📦 Organizar Descargas", command=self.organizar_descargas).pack(side="right", padx=self.px(4))
+        ttk.Button(top, text="📥 Instalar mod (.zip)", command=self.instalar_desde_zip).pack(side="right", padx=self.px(4))
         ttk.Label(top, text="Buscar:").pack(side="left", padx=(16, 0))
         self.var_filtro_pc = tk.StringVar()
         self.var_filtro_pc.trace_add("write", lambda *a: self.refrescar_pc())
@@ -2280,6 +2383,8 @@ class Gestor(tk.Tk):
 
     def buscar_actualizacion(self, silencioso=True):
         import threading
+        if not silencioso:
+            self._barra_mostrar(L("Buscando actualización..."))   # indicador animado, no intrusivo
         def tarea():
             import urllib.request, json, ssl
             try:
@@ -2288,17 +2393,18 @@ class Gestor(tk.Tk):
                 with urllib.request.urlopen(req, timeout=10, context=ctx) as r:
                     d = json.load(r)
                 tag = (d.get("tag_name") or "").lstrip("vV")
-                url = None
+                url, size = None, 0
                 for a in d.get("assets", []):
                     if a.get("name", "").lower().endswith(".exe"):
-                        url = a.get("browser_download_url"); break
-                self.after(0, lambda: self._resultado_update(tag, url, silencioso))
+                        url = a.get("browser_download_url"); size = int(a.get("size") or 0); break
+                self.after(0, lambda: self._resultado_update(tag, url, size, silencioso))
             except Exception as e:
-                if not silencioso:
-                    self.after(0, lambda: messagebox.showwarning("Actualizar", "No pude comprobar actualizaciones.\n" + str(e)))
+                self.after(0, lambda: (self._barra_ocultar(),
+                                       messagebox.showwarning("Actualizar", "No pude comprobar actualizaciones.\n" + str(e)) if not silencioso else None))
         threading.Thread(target=tarea, daemon=True).start()
 
-    def _resultado_update(self, tag, url, silencioso):
+    def _resultado_update(self, tag, url, size, silencioso):
+        self._barra_ocultar()
         if not tag:
             if not silencioso:
                 messagebox.showinfo("Actualizar", "No pude leer la última versión.")
@@ -2314,9 +2420,9 @@ class Gestor(tk.Tk):
             import webbrowser
             webbrowser.open("https://github.com/Jullz-ajv/Ultimate-Mod-Changer/releases/latest")
             return
-        self._descargar_update(tag, url)
+        self._descargar_update(tag, url, size)
 
-    def _descargar_update(self, tag, url):
+    def _descargar_update(self, tag, url, size=0):
         import threading
         destino = os.path.join(AQUI, f"UltimateModChanger_v{tag}.exe")
         self._barra_mostrar(f"Descargando v{tag}...", 0)
@@ -2334,13 +2440,22 @@ class Gestor(tk.Tk):
                         f.write(chunk); leido += len(chunk)
                         if total:
                             self.after(0, lambda v=leido * 100 // total: self._barra_mostrar(f"Descargando v{tag}...", v))
-                self.after(0, lambda: self._fin_update(destino))
+                self.after(0, lambda: self._fin_update(destino, size))
             except Exception as e:
                 self.after(0, lambda: (self._barra_ocultar(), messagebox.showerror("Actualizar", "Falló la descarga.\n" + str(e))))
         threading.Thread(target=tarea, daemon=True).start()
 
-    def _fin_update(self, destino):
+    def _fin_update(self, destino, size=0):
         self._barra_ocultar("Descarga lista")
+        # verificar que la descarga esté completa (tamaño vs el del release)
+        real = os.path.getsize(destino) if os.path.isfile(destino) else 0
+        if (size and abs(real - size) > 4096) or real < 500000:
+            try:
+                os.remove(destino)
+            except Exception:
+                pass
+            messagebox.showerror("Actualizar", "La descarga quedó incompleta (el tamaño no coincide). Intenta de nuevo.")
+            return
         if messagebox.askyesno("Actualización descargada",
                                f"Se descargó la nueva versión en:\n{destino}\n\n¿Abrir la carpeta? "
                                "(cierra esta app y ejecuta el nuevo .exe)"):
@@ -4698,6 +4813,69 @@ class Gestor(tk.Tk):
             self.tree_pc.insert("", "end", iid=iid, values=(nombre, grupo, est or ("ya está" if esta else "")),
                                 tags=("ensd",) if esta else ())
         self._rayar(self.tree_pc)
+
+    # ---------------- Instalar un mod desde un .zip/.rar/.7z (botón o arrastrar)
+    def instalar_desde_zip(self, archivos=None):
+        raiz_pc = self.var_pc.get()
+        if not os.path.isdir(raiz_pc):
+            messagebox.showwarning("Ojo", "No encuentro la carpeta de mods del PC.")
+            return
+        if not archivos:
+            archivos = filedialog.askopenfilenames(
+                title=L("Elige uno o más mods (.zip/.rar/.7z)"),
+                filetypes=[(L("Comprimidos"), "*.zip *.rar *.7z"), (L("Todos"), "*.*")])
+        archivos = [a for a in (archivos or []) if str(a).lower().endswith(EXT_COMPRIMIDOS)]
+        if not archivos:
+            return
+
+        def tarea():
+            tmp_base = os.path.join(raiz_pc, "_REVISAR_Y_BORRAR", "_tmp_install")
+            instalados, saltados, errores = [], [], []
+            for arch in archivos:
+                try:
+                    tmp = os.path.join(tmp_base, nombre_limpio(os.path.basename(arch)) + "_" + str(int(time.time() * 1000) % 100000))
+                    shutil.rmtree(tmp, ignore_errors=True)
+                    descomprimir(arch, tmp)
+                    carpetas = mods_dentro(tmp)
+                    if not carpetas:
+                        errores.append(os.path.basename(arch) + " (no encontré una carpeta de mod adentro)")
+                        continue
+                    for cm in carpetas:
+                        base = nombre_limpio(os.path.basename(cm)) or nombre_limpio(os.path.basename(arch))
+                        dst = os.path.join(raiz_pc, base)
+                        if os.path.isdir(dst):
+                            if parecido(cm, dst) >= 0.98:
+                                saltados.append(base + " (ya estaba)")
+                                continue
+                            k = 2
+                            while os.path.isdir(os.path.join(raiz_pc, f"{base} ({k})")):
+                                k += 1
+                            dst = os.path.join(raiz_pc, f"{base} ({k})")
+                        shutil.copytree(cm, dst)
+                        instalados.append(os.path.basename(dst))
+                except Exception as e:
+                    errores.append(os.path.basename(arch) + " (" + str(e)[:80] + ")")
+            shutil.rmtree(tmp_base, ignore_errors=True)
+            self.after(0, lambda: self._fin_instalar_zip(instalados, saltados, errores))
+
+        threading.Thread(target=tarea, daemon=True).start()
+
+    def _fin_instalar_zip(self, instalados, saltados, errores):
+        try:
+            self.refrescar_pc()
+        except Exception:
+            pass
+        partes = []
+        if instalados:
+            partes.append(L("Instalados") + f" ({len(instalados)}):\n  • " + "\n  • ".join(instalados))
+        if saltados:
+            partes.append(L("Ya estaban") + ":\n  • " + "\n  • ".join(saltados))
+        if errores:
+            partes.append(L("No pude") + ":\n  • " + "\n  • ".join(errores))
+        if not partes:
+            partes = [L("No hice nada.")]
+        messagebox.showinfo(L("Instalar mod"), "\n\n".join(partes) + "\n\n" +
+                            L("Quedaron en tu base del PC. Usa 'Copiar del PC' para pasarlos a la SD."))
 
     # ---------------- Organizar Descargas: descomprime, nombra y ordena en la base del PC
     def organizar_descargas(self):

@@ -23,7 +23,7 @@ jobs:
         with:
           python-version: '3.12'
       - name: Instalar dependencias
-        run: pip install pyinstaller pillow
+        run: pip install pyinstaller pillow windnd
       - name: Compilar el .exe
         shell: pwsh
         run: |
