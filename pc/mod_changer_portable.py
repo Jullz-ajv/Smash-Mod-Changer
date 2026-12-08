@@ -1622,8 +1622,6 @@ class Gestor(tk.Tk):
         self.lbl_modo.pack(side="left", padx=4)
         ttk.Button(modo, text="Modo ONLINE OFICIAL (apaga Nextendo)", command=lambda: self.cambiar_modo("nintendo")).pack(side="left", padx=self.px(4))
         ttk.Button(modo, text="Modo NEXTENDO (enciende plugins)", command=lambda: self.cambiar_modo("nextendo")).pack(side="left", padx=self.px(4))
-        ttk.Button(modo, text="⚡ Modo ULTIMATE S", command=self.modo_ultimate_s, style="Oro.TButton").pack(side="left", padx=self.px(4))
-        ttk.Button(modo, text="Salir de Ultimate S", command=self.salir_ultimate_s).pack(side="left", padx=self.px(4))
         ttk.Button(modo, text="⚙ Perfiles", command=self.dialogo_asignar_modos).pack(side="right", padx=self.px(4))
 
         self.nb = ttk.Notebook(self)
