@@ -195,7 +195,8 @@ struct Mod {
     string nombre;
     u64 hash = 0;
     std::set<std::pair<string, int>> slots;  // (luchador, slot)
-    std::set<string> efectos;                // luchadores a los que les mete efectos
+    // efectos por luchador -> slots que afecta. -1 = global (todos los slots)
+    std::map<string, std::set<int>> efectos;
     bool tiene_plugin = false;
 };
 
@@ -218,9 +219,23 @@ static string aviso;
 static void escanear_mod(Mod& m) {
     string base = RUTA_MODS + "/" + m.nombre;
     m.tiene_plugin = existe(base + "/plugin.nro");
-    // efectos: effect/fighter/<luchador>/...  (incluye one-slot-effect en cXX)
+    // efectos: effect/fighter/<luchador>/...  distingue one-slot (cXX) de global
     string ef = base + "/effect/fighter";
-    if (es_dir(ef)) for (auto& pj : listar(ef, true)) m.efectos.insert(minus(pj));
+    if (es_dir(ef)) for (auto& pj : listar(ef, true)) {
+        string d = ef + "/" + pj;
+        std::set<int> slots;
+        bool global = false;
+        for (auto& e : listar(d, false)) {   // archivos y carpetas
+            string el = minus(e);
+            bool esSlot = (el.size() == 3 || el.size() == 4) && el[0] == 'c' &&
+                          isdigit((unsigned char)el[1]) && isdigit((unsigned char)el[2]) &&
+                          (el.size() == 3 || isdigit((unsigned char)el[3])) && es_dir(d + "/" + e);
+            if (esSlot) slots.insert(atoi(el.c_str() + 1));
+            else global = true;             // ef_*.eff suelto u otra carpeta -> afecta a todos
+        }
+        if (global || slots.empty()) slots.insert(-1);
+        m.efectos[minus(pj)] = slots;
+    }
     string f = base + "/fighter";
     if (es_dir(f)) {
         // igual que el PC: cualquier carpeta cNN dentro de fighter/<luchador>/ (model, motion, ...)

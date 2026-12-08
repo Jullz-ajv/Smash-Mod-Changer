@@ -673,6 +673,13 @@ static vector<int> efectos_de(const string& pj) {
     for (size_t i = 0; i < mods.size(); i++) if (mods[i].efectos.count(pj)) v.push_back((int)i);
     return v;
 }
+// "todos los slots" o "solo C00 C02..." segun a que afecta el efecto
+static string efecto_slots_txt(const std::set<int>& s) {
+    if (s.count(-1)) return "todos los slots";
+    string r;
+    for (int n : s) { char c[6]; snprintf(c, sizeof c, "C%02d", n); r += (r.empty() ? "" : " ") + string(c); }
+    return r.empty() ? "todos los slots" : ("solo " + r);
+}
 
 static void pant_efectos() {
     auto ef = efectos_de(g_pj_actual);
@@ -689,12 +696,17 @@ static void pant_efectos() {
                    para_borde(24, y, barw, FILA - 2, 9, C_ORO); para(16, y, 10, FILA - 2, 6, C_ORO); }
         else para(24, y, barw, FILA - 2, 9, idx % 2 ? C_PAR : C_PANEL);
         texto(f_med, on ? "[x]" : "[ ]", 40, y + 9, on ? C_VERDE : C_SUAVE, 0);
-        texto(f_med, recorta(f_med, mods[mi].nombre, barw - 120), 90, y + 9, sel ? C_TXT : (on ? C_VERDE : C_TXT), 0);
+        texto(f_med, recorta(f_med, mods[mi].nombre, barw - 320), 90, y + 9, sel ? C_TXT : (on ? C_VERDE : C_TXT), 0);
+        auto itf = mods[mi].efectos.find(g_pj_actual);
+        if (itf != mods[mi].efectos.end()) {
+            bool glob = itf->second.count(-1);
+            texto(f_sml, efecto_slots_txt(itf->second), barw - 10, y + 11, glob ? C_SUAVE : C_CIAN, 2);
+        }
         hit(24, y, barw, FILA - 2, HK_ROW, idx);
     }
     scrollbar(total);
     dibujar_preview(1000, base, 246, 320, (total > 0 && g_sel < total) ? mods[ef[g_sel]].nombre : string());
-    dibujar_footer("A: prender/apagar efecto     B: volver");
+    dibujar_footer("A: prender/apagar efecto     B: volver   (cian = slot especifico)");
 }
 
 static void pant_slot() {
