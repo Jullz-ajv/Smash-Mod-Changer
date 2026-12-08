@@ -8,6 +8,7 @@
 #include <SDL2/SDL_ttf.h>
 #include <SDL2/SDL_image.h>
 #include <SDL2/SDL2_gfxPrimitives.h>
+#include <cmath>
 
 // ------------------------------------------------------------------ tema (igual al PC)
 struct Col { Uint8 r, g, b, a; };
@@ -193,6 +194,18 @@ static void glow(int x, int y, int w, int h, int sk, Col c) {
     }
     SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
 }
+// estrella de 5 puntas (favorito)
+static void estrella(int cx, int cy, int r, Col c) {
+    Sint16 vx[10], vy[10];
+    for (int i = 0; i < 10; i++) {
+        double ang = -1.5707963 + i * 0.6283185;      // -90deg + i*36deg
+        double rr = (i % 2 == 0) ? r : r * 0.45;
+        vx[i] = (Sint16)(cx + rr * cos(ang));
+        vy[i] = (Sint16)(cy + rr * sin(ang));
+    }
+    filledPolygonRGBA(ren, vx, vy, 10, c.r, c.g, c.b, 255);
+    aapolygonRGBA(ren, vx, vy, 10, 0x12, 0x0b, 0x0e, 255);
+}
 
 // cache de texturas de texto
 struct TKey { TTF_Font* f; Uint32 col; string s;
@@ -297,8 +310,11 @@ static void recalcular_pjs() {
 }
 static void recalcular_mods_lista() {
     g_lista_mods.clear();
-    for (size_t i = 0; i < mods.size(); i++)
-        if (!g_solo_activos || marcados.count((int)i)) g_lista_mods.push_back((int)i);
+    for (size_t i = 0; i < mods.size(); i++) {
+        if (g_solo_activos && !marcados.count((int)i)) continue;
+        if (!g_busca.empty() && minus(mods[i].nombre).find(g_busca) == string::npos) continue;
+        g_lista_mods.push_back((int)i);
+    }
 }
 
 // ------------------------------------------------------------------ geometria
@@ -456,6 +472,38 @@ static const char* FILTRO_TXT[4][2] = {
     {"todos", "all"}, {"con choque", "clashing"}, {"con mods", "with mods"}, {"sin mods", "no mods"}};
 static vector<string> g_pjs_f;
 static int g_pj_idx = 0;  // para volver al mismo personaje con B
+static std::set<string> g_favs;    // personajes favoritos
+static string g_busca;             // texto de busqueda (en minusculas)
+static void cargar_favs() {
+    g_favs.clear();
+    string s = leer(string(ROOT) + "switch/UltimateModChanger/favoritos.txt");
+    size_t p = 0;
+    while (p < s.size()) {
+        size_t e = s.find('\n', p); if (e == string::npos) e = s.size();
+        string l = s.substr(p, e - p);
+        while (!l.empty() && (l.back() == '\r' || l.back() == ' ' || l.back() == '\t')) l.pop_back();
+        if (!l.empty()) g_favs.insert(l);
+        p = e + 1;
+    }
+}
+static void guardar_favs() {
+    string s; for (auto& f : g_favs) s += f + "\n";
+    mkdirs(string(ROOT) + "switch/UltimateModChanger");
+    escribir(string(ROOT) + "switch/UltimateModChanger/favoritos.txt", s);
+}
+static string pedir_texto(const char* guia, const string& ini) {   // teclado en pantalla
+    char out[160] = {0};
+    SwkbdConfig kbd;
+    if (R_SUCCEEDED(swkbdCreate(&kbd, 0))) {
+        swkbdConfigMakePresetDefault(&kbd);
+        swkbdConfigSetGuideText(&kbd, guia);
+        if (!ini.empty()) swkbdConfigSetInitialText(&kbd, ini.c_str());
+        Result r = swkbdShow(&kbd, out, sizeof out);
+        swkbdClose(&kbd);
+        if (R_FAILED(r)) return ini;
+    }
+    return string(out);
+}
 static void rebuild_pjs_f() {
     g_pjs_f.clear();
     auto occ = ocupacion();
@@ -468,9 +516,14 @@ static void rebuild_pjs_f() {
         }
         bool ok = true;
         if (g_filtro == 1) ok = ch; else if (g_filtro == 2) ok = act > 0; else if (g_filtro == 3) ok = act == 0;
+        if (ok && !g_busca.empty())
+            ok = minus(nombre_pj(pj)).find(g_busca) != string::npos || minus(pj).find(g_busca) != string::npos;
         if (ok) g_pjs_f.push_back(pj);
     }
-    if (g_pjs_f.empty()) g_pjs_f = g_pjs;
+    if (g_pjs_f.empty() && g_busca.empty() && g_filtro == 0) g_pjs_f = g_pjs;
+    // favoritos primero (orden estable)
+    std::stable_sort(g_pjs_f.begin(), g_pjs_f.end(),
+                     [](const string& a, const string& b) { return g_favs.count(a) > g_favs.count(b); });
 }
 
 // vista previa de un mod (si su carpeta trae preview.png/render.png, etc.)
@@ -639,13 +692,17 @@ static void pant_personajes() {
         para(x + TILE_W - bw, y + 8, bw, 24, 6, {0, 0, 0, 150});
         char bb[16]; if (ch) snprintf(bb, sizeof bb, "%s", T(S_CLASH)); else snprintf(bb, sizeof bb, "%d/8", act);
         texto(f_sml, bb, x + TILE_W - bw + 11, y + 10, bc, 0);
+        if (g_favs.count(pj)) estrella(x + GSK / 2 + 16, y + 20, 11, C_ORO);   // favorito
         // marco
         Col mc = sel ? C_TXT : (ch ? C_SELF : C_BORDE);
         para_borde(x, y, TILE_W, TILE_H, GSK, mc);
         if (sel) para_borde(x - 1, y - 1, TILE_W + 2, TILE_H + 2, GSK, mc);   // mas grueso
         hit(x, y, TILE_W + GSK, TILE_H, HK_ROW, idx);
     }
-    dibujar_footer(Ts(S_FOOT_GRID) + "   (" + FILTRO_TXT[g_filtro][g_idioma] + ")");
+    string pie = Ts(S_FOOT_GRID) + "   (" + FILTRO_TXT[g_filtro][g_idioma] + ")" +
+                 (g_idioma == L_ES ? "   L3 fav  R3 buscar" : "   L3 fav  R3 search");
+    if (!g_busca.empty()) pie += "  [" + g_busca + "]";
+    dibujar_footer(pie);
 }
 
 static void pant_mods() {
@@ -669,7 +726,10 @@ static void pant_mods() {
     }
     scrollbar((int)g_lista_mods.size());
     char info[48]; snprintf(info, sizeof info, "%zu / %zu", marcados.size(), mods.size());
-    dibujar_footer(Ts(S_FOOT_MODS) + (g_solo_activos ? T(S_SHOWALL) : T(S_ONLYACTIVE)) + "      " + info);
+    string pie = Ts(S_FOOT_MODS) + (g_solo_activos ? T(S_SHOWALL) : T(S_ONLYACTIVE)) + "      " + info +
+                 (g_idioma == L_ES ? "   R3 buscar" : "   R3 search");
+    if (!g_busca.empty()) pie += "  [" + g_busca + "]";
+    dibujar_footer(pie);
 }
 
 static void pant_perfiles() {
@@ -1047,6 +1107,7 @@ int main(int, char**) {
     hidInitializeTouchScreen();
     srand((unsigned)time(nullptr));
     cargar_idioma();
+    cargar_favs();
 
     bool datos_ok = false;
     cargar_usuarios();
@@ -1105,7 +1166,8 @@ int main(int, char**) {
         if (kd & HidNpadButton_ZR) { if (g_pant <= P_PLUGINS && g_tab < NTABS - 1) entrar_tab(g_tab + 1); g_dirty = true; }
         if (kd & HidNpadButton_A) { if (total) activar_fila(g_sel); g_dirty = true; }
         if (kd & HidNpadButton_B) {
-            if (g_pant == P_SLOT) { g_pant = P_CHAR; g_sel = g_slot_actual; g_scroll = 0; }
+            if (!g_busca.empty() && (g_pant == P_PERSONAJES || g_pant == P_MODS)) { g_busca.clear(); g_sel = 0; g_scroll = 0; }
+            else if (g_pant == P_SLOT) { g_pant = P_CHAR; g_sel = g_slot_actual; g_scroll = 0; }
             else if (g_pant == P_CHAR) { g_pant = P_PERSONAJES; g_tab = 0; g_sel = g_pj_idx; g_scroll = 0; }
             else if (g_pant == P_EFECTOS) { g_pant = P_CHAR; g_sel = 8; g_scroll = 0; }
             g_dirty = true;
@@ -1145,6 +1207,21 @@ int main(int, char**) {
                     avisar(std::to_string(n) + (g_idioma == L_ES ? " archivo(s) a _REVISAR_Y_BORRAR." : " file(s) moved to _REVISAR_Y_BORRAR."));
                     g_plug = revisar_plugins(); g_plugs = listar_plugins_todos();
                 }
+            }
+            g_dirty = true;
+        }
+        if (kd & HidNpadButton_StickL) {   // marcar favorito (en la grilla)
+            if (g_pant == P_PERSONAJES && g_sel < (int)g_pjs_f.size()) {
+                string pj = g_pjs_f[g_sel];
+                if (g_favs.count(pj)) g_favs.erase(pj); else g_favs.insert(pj);
+                guardar_favs(); g_sel = 0; g_scroll = 0;
+            }
+            g_dirty = true;
+        }
+        if (kd & HidNpadButton_StickR) {   // buscar por nombre (grilla o lista de mods)
+            if (g_pant == P_PERSONAJES || g_pant == P_MODS) {
+                g_busca = minus(pedir_texto(g_idioma == L_ES ? "Buscar por nombre" : "Search by name", g_busca));
+                g_sel = 0; g_scroll = 0;
             }
             g_dirty = true;
         }
