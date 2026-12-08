@@ -275,10 +275,58 @@ static void cargar_mods(void (*progreso)(size_t, size_t)) {
     }
 }
 
+// ------------------------------------------------------------------ "dejar 1 solo slot"
+// ¿la ruta menciona algún slot cNN y NINGUNO es 'keep'? -> pertenece a otro slot
+static bool ruta_otro_slot(const string& rel, int keep) {
+    bool algun = false, tiene = false;
+    for (size_t i = 0; i < rel.size(); i++) {
+        char c = rel[i];
+        if ((c == 'c' || c == 'C') && (i == 0 || !isalnum((unsigned char)rel[i - 1]))) {
+            size_t j = i + 1; int d = 0, val = 0;
+            while (j < rel.size() && rel[j] >= '0' && rel[j] <= '9' && d < 3) { val = val * 10 + (rel[j] - '0'); j++; d++; }
+            if (d >= 2 && (j >= rel.size() || !(rel[j] >= '0' && rel[j] <= '9'))) {
+                algun = true;
+                if (val == keep) tiene = true;
+            }
+        }
+    }
+    return algun && !tiene;
+}
+
+static int copiar_un_slot_rec(const string& o, const string& d, const string& rel, int keep) {
+    int n = 0;
+    DIR* dir = opendir(o.c_str());
+    if (!dir) return 0;
+    struct dirent* e;
+    while ((e = readdir(dir))) {
+        string nm = e->d_name;
+        if (nm == "." || nm == "..") continue;
+        string oo = o + "/" + nm, dd = d + "/" + nm;
+        string rr = rel.empty() ? nm : rel + "/" + nm;
+        if (ruta_otro_slot(rr, keep)) continue;         // carpeta/archivo de otro slot: se salta
+        if (es_dir(oo)) {
+            n += copiar_un_slot_rec(oo, dd, rr, keep);
+        } else {
+            mkdirs(d);
+            if (copiar(oo, dd)) n++;
+        }
+    }
+    closedir(dir);
+    return n;
+}
+
+// Crea una COPIA del mod dejando solo 'keep'. Devuelve el nombre de la copia, o "" si falla.
+static string crear_mod_un_slot(const string& mod, int keep) {
+    char suf[8]; snprintf(suf, sizeof suf, "C%02d", keep);
+    string nombre = mod + " (solo " + string(suf) + ")";
+    if (existe(RUTA_MODS + "/" + nombre)) nombre += " " + ahora("%H%M%S");
+    int n = copiar_un_slot_rec(RUTA_MODS + "/" + mod, RUTA_MODS + "/" + nombre, "", keep);
+    return n > 0 ? nombre : string();
+}
+
 static string nombre_usuario(const string& id) {
-    if (id == "1154384528486163014") return "Perfil Link (Nintendo)";
-    if (id == "1152921504611340241") return "Perfil Mario (Nextendo/offline)";
-    return "Usuario ..." + id.substr(id.size() > 5 ? id.size() - 5 : 0);
+    // Sin nombres fijos: se muestra la consola por sus últimos dígitos.
+    return "Consola " + id.substr(id.size() > 5 ? id.size() - 5 : 0);
 }
 
 static void cargar_usuarios() {

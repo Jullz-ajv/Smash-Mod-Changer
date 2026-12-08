@@ -497,7 +497,7 @@ static void pant_slot() {
         hit(24, y, W - 48, FILA - 2, HK_ROW, idx);
     }
     scrollbar(total);
-    dibujar_footer("A / toque: poner este     B: volver     (si ocupa varios slots, se asigna en todos)");
+    dibujar_footer("A: poner este     Y: dejarlo SOLO en este slot (crea copia)     B: volver");
 }
 
 // ------------------------------------------------------------------ acciones
@@ -521,6 +521,34 @@ static void elegir_mod_slot(int idx) {
     cambios = true;
     g_pant = P_CHAR; g_sel = g_slot_actual; g_scroll = 0;
 }
+// Dejar un mod (que trae varios slots) SOLO en el slot actual: crea una copia reversible.
+static void dejar_un_slot_ui() {
+    if (g_sel <= 0 || g_sel - 1 >= (int)g_cands.size()) { avisar("Y: elige un mod de la lista (no 'original')."); return; }
+    int mi = g_cands[g_sel - 1];
+    if (mods[mi].slots.size() <= 1) { avisar("Ese mod ya trae un solo slot."); return; }
+    std::set<string> activos_nom;
+    for (int i : marcados) if (i >= 0 && i < (int)mods.size()) activos_nom.insert(mods[i].nombre);
+    string origen = mods[mi].nombre;
+    string copia = crear_mod_un_slot(origen, g_slot_actual);
+    if (copia.empty()) { avisar("No pude crear la copia de 1 slot."); return; }
+    cargar_mods(nullptr);
+    recalcular_pjs();
+    marcados.clear();
+    for (size_t i = 0; i < mods.size(); i++) if (activos_nom.count(mods[i].nombre)) marcados.insert((int)i);
+    int ci = -1;
+    for (size_t i = 0; i < mods.size(); i++) if (mods[i].nombre == copia) { ci = (int)i; break; }
+    if (ci >= 0) {
+        for (size_t i = 0; i < mods.size(); i++)
+            if ((int)i != ci && (mods[i].nombre == origen || mods[i].slots.count({g_pj_actual, g_slot_actual})))
+                marcados.erase((int)i);
+        marcados.insert(ci);
+        cambios = true;
+    }
+    char cs[6]; snprintf(cs, sizeof cs, "C%02d", g_slot_actual);
+    avisar(string("Creé '") + copia + "' solo en " + cs + ". Guarda para aplicar.");
+    g_pant = P_CHAR; g_sel = g_slot_actual; g_scroll = 0;
+}
+
 static void entrar_tab(int i) { g_tab = i; g_sel = 0; g_scroll = 0; g_pant = (Pantalla)i; }
 
 static int lista_total() {
@@ -686,6 +714,8 @@ int main(int, char**) {
                 for (size_t i = 0; i < mods.size(); i++)
                     if (mods[i].slots.count({g_pj_actual, g_sel})) marcados.erase((int)i);
                 cambios = true;
+            } else if (g_pant == P_SLOT) {
+                dejar_un_slot_ui();
             }
             g_dirty = true;
         }
