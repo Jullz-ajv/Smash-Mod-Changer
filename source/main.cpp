@@ -1,841 +1,642 @@
-// Ultimate Mod Changer para Switch (by Jullz)
-// Port homebrew (.nro) del gestor de PC. Edita los perfiles de mods de ARCropolis directo en la consola.
-//
-// Reglas (iguales al programa del PC):
-//  - Nunca borra nada: lo que sobra se mueve a sdmc:/ultimate/_REVISAR_Y_BORRAR
-//  - Antes de escribir un perfil deja respaldo en _respaldos_gestor (compatible con el PC)
+// Ultimate Mod Changer para Switch (by Jullz) - interfaz grafica (SDL2)
+// Mismo estilo que la version de PC: fondo oscuro, cabecera roja, pestanas y listas.
+// Controles con libnx (fiable), dibujo con SDL2 + SDL2_ttf + SDL2_gfx.
 
-#include <cstdio>
-#include <cstdlib>
-#include <cstring>
-#include <cstdint>
-#include <cctype>
-#include <strings.h>
-#include <ctime>
-#include <string>
-#include <vector>
-#include <map>
-#include <set>
-#include <algorithm>
-#include <dirent.h>
-#include <sys/stat.h>
-#include <unistd.h>
+#include "core.hpp"          // toda la logica de datos (mods, perfiles, plugins...)
 
-#ifdef MOCK
-#include "mock_switch.h"
-#else
-#include <switch.h>
-#endif
+#include <SDL2/SDL.h>
+#include <SDL2/SDL_ttf.h>
+#include <SDL2/SDL2_gfxPrimitives.h>
 
-#include "nombres.h"
+// ------------------------------------------------------------------ tema (igual al PC)
+struct Col { Uint8 r, g, b, a; };
+static const Col C_FONDO = {0x11, 0x13, 0x1a, 255};
+static const Col C_PANEL = {0x1b, 0x1e, 0x2b, 255};
+static const Col C_PANEL2 = {0x23, 0x27, 0x38, 255};
+static const Col C_PAR = {0x1f, 0x22, 0x31, 255};
+static const Col C_SELF = {0xb0, 0x2a, 0x26, 255};   // seleccion (rojo)
+static const Col C_ORO = {0xf2, 0xb6, 0x32, 255};
+static const Col C_TXT = {0xe8, 0xe8, 0xee, 255};
+static const Col C_SUAVE = {0x9a, 0xa0, 0xb5, 255};
+static const Col C_VERDE = {0x5f, 0xd3, 0x8d, 255};
+static const Col C_ROJO = {0xff, 0x6b, 0x63, 255};
+static const Col C_CIAN = {0x6f, 0xb2, 0xff, 255};
+static const Col C_BORDE = {0x3a, 0x40, 0x5c, 255};
+static const Col C_HEADER = {0xb3, 0x1f, 0x1b, 255};
 
-#ifndef ROOT
-#define ROOT "sdmc:/"
-#endif
+static const int W = 1280, H = 720;
 
-using std::string;
-using std::vector;
+static SDL_Renderer* ren = nullptr;
+static TTF_Font* f_big = nullptr;    // titulo
+static TTF_Font* f_med = nullptr;    // normal
+static TTF_Font* f_sml = nullptr;    // chico
+static bool g_dirty = true;
 
-static const string RUTA_MODS = string(ROOT) + "ultimate/mods";
-static const string RUTA_CONFIG = string(ROOT) + "ultimate/arcropolis/config";
-static const string RUTA_REVISAR = string(ROOT) + "ultimate/_REVISAR_Y_BORRAR";
-static const string RUTA_SKYLINE = string(ROOT) + "atmosphere/contents/01006A800016E000/romfs/skyline";
-static const u64 ID_SMASH = 0x01006A800016E000ULL;
+// ------------------------------------------------------------------ dibujo
+static void box(int x, int y, int w, int h, Col c) {
+    SDL_Rect r{x, y, w, h};
+    SDL_SetRenderDrawColor(ren, c.r, c.g, c.b, c.a);
+    SDL_RenderFillRect(ren, &r);
+}
+static void rbox(int x, int y, int w, int h, int rad, Col c) {
+    roundedBoxRGBA(ren, x, y, x + w - 1, y + h - 1, rad, c.r, c.g, c.b, c.a);
+}
+static void rborde(int x, int y, int w, int h, int rad, Col c) {
+    roundedRectangleRGBA(ren, x, y, x + w - 1, y + h - 1, rad, c.r, c.g, c.b, c.a);
+}
 
-static const char* PLUGINS_NEXTENDO[] = {"libssbu_online_deluxe.nro", "libssbu_pia_manager.nro", "libssbusync.nro",
-                                         "libnx_over.nro", "libimgui_smash.nro", "libarc_network.nro", nullptr};
+// cache de texturas de texto
+struct TKey { TTF_Font* f; Uint32 col; string s;
+    bool operator<(const TKey& o) const {
+        if (f != o.f) return f < o.f;
+        if (col != o.col) return col < o.col;
+        return s < o.s;
+    } };
+static std::map<TKey, SDL_Texture*> g_tcache;
+static std::map<TKey, SDL_Point> g_tsize;
 
-// ------------------------------------------------------------------ utilidades
-static u32 crc32_calc(const string& s) {
-    static u32 tabla[256];
-    static bool lista = false;
-    if (!lista) {
-        for (u32 i = 0; i < 256; i++) {
-            u32 c = i;
-            for (int k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320u ^ (c >> 1)) : (c >> 1);
-            tabla[i] = c;
-        }
-        lista = true;
+static SDL_Texture* tex_texto(TTF_Font* f, const string& s, Col c) {
+    Uint32 key = (c.r << 24) | (c.g << 16) | (c.b << 8) | c.a;
+    TKey k{f, key, s};
+    auto it = g_tcache.find(k);
+    if (it != g_tcache.end()) return it->second;
+    if (g_tcache.size() > 3000) {
+        for (auto& p : g_tcache) SDL_DestroyTexture(p.second);
+        g_tcache.clear(); g_tsize.clear();
     }
-    u32 c = 0xFFFFFFFFu;
-    for (unsigned char ch : s) c = tabla[(c ^ ch) & 0xFF] ^ (c >> 8);
-    return c ^ 0xFFFFFFFFu;
+    SDL_Color sc{c.r, c.g, c.b, 255};
+    SDL_Surface* su = TTF_RenderUTF8_Blended(f, s.empty() ? " " : s.c_str(), sc);
+    if (!su) return nullptr;
+    SDL_Texture* t = SDL_CreateTextureFromSurface(ren, su);
+    g_tsize[k] = {su->w, su->h};
+    SDL_FreeSurface(su);
+    g_tcache[k] = t;
+    return t;
+}
+// align: 0=izq 1=centro 2=der
+static void texto(TTF_Font* f, const string& s, int x, int y, Col c, int align = 0, int maxw = 0) {
+    if (s.empty()) return;
+    SDL_Texture* t = tex_texto(f, s, c);
+    if (!t) return;
+    Uint32 key = (c.r << 24) | (c.g << 16) | (c.b << 8) | c.a;
+    SDL_Point sz = g_tsize[TKey{f, key, s}];
+    int w = sz.x, h = sz.y;
+    SDL_Rect src{0, 0, w, h};
+    if (maxw > 0 && w > maxw) { src.w = maxw; w = maxw; }
+    int dx = x;
+    if (align == 1) dx = x - w / 2;
+    else if (align == 2) dx = x - w;
+    SDL_Rect dst{dx, y, w, h};
+    SDL_RenderCopy(ren, t, &src, &dst);
+}
+static int ancho_texto(TTF_Font* f, const string& s) {
+    int w = 0, h = 0; TTF_SizeUTF8(f, s.c_str(), &w, &h); return w;
+}
+static string recorta(TTF_Font* f, const string& s, int maxw) {
+    if (ancho_texto(f, s) <= maxw) return s;
+    string r = s;
+    while (r.size() > 1 && ancho_texto(f, r + "...") > maxw) r.pop_back();
+    return r + "...";
 }
 
-// Hash40 que usa ARCropolis para guardar los mods activos de un perfil
-static u64 hash_mod(const string& carpeta) {
-    string ruta = "sd:/ultimate/mods/" + carpeta;
-    return ((u64)ruta.size() << 32) | (u64)crc32_calc(ruta);
-}
-
-static bool existe(const string& p) {
-    struct stat st;
-    return stat(p.c_str(), &st) == 0;
-}
-static bool es_dir(const string& p) {
-    struct stat st;
-    return stat(p.c_str(), &st) == 0 && S_ISDIR(st.st_mode);
-}
-static vector<string> listar(const string& d, bool solo_dirs) {
-    vector<string> out;
-    DIR* dir = opendir(d.c_str());
-    if (!dir) return out;
-    struct dirent* e;
-    while ((e = readdir(dir))) {
-        string n = e->d_name;
-        if (n == "." || n == "..") continue;
-        if (solo_dirs) {
-#ifdef DT_DIR
-            if (e->d_type == DT_DIR) { out.push_back(n); continue; }
-            if (e->d_type != DT_UNKNOWN) continue;
-#endif
-            if (!es_dir(d + "/" + n)) continue;
+// ------------------------------------------------------------------ zonas tocables
+struct Hit { SDL_Rect r; int kind; int data; };
+static std::vector<Hit> g_hits;
+enum { HK_TAB = 1, HK_ROW, HK_BTN };
+enum { BTN_GUARDAR = 1, BTN_SMASH, BTN_USER_PREV, BTN_USER_NEXT, BTN_NINTENDO, BTN_NEXTENDO, BTN_SACAR };
+static void hit(int x, int y, int w, int h, int kind, int data) { g_hits.push_back({{x, y, w, h}, kind, data}); }
+static int hit_en(int px, int py, int kind) {
+    for (int i = (int)g_hits.size() - 1; i >= 0; i--)
+        if (g_hits[i].kind == kind) {
+            SDL_Rect& r = g_hits[i].r;
+            if (px >= r.x && px < r.x + r.w && py >= r.y && py < r.y + r.h) return g_hits[i].data;
         }
-        out.push_back(n);
-    }
-    closedir(dir);
-    std::sort(out.begin(), out.end(), [](const string& a, const string& b) {
-        return strcasecmp(a.c_str(), b.c_str()) < 0;
+    return -1;
+}
+
+// ------------------------------------------------------------------ estado UI
+enum Pantalla { P_PERSONAJES, P_MODS, P_PERFILES, P_PLUGINS, P_CHAR, P_SLOT };
+static int g_tab = 0;
+static Pantalla g_pant = P_PERSONAJES;
+static int g_sel = 0;
+static int g_scroll = 0;
+static string g_aviso;
+static Uint32 g_aviso_t = 0;
+static bool g_solo_activos = false;
+static string g_pj_actual;
+static int g_slot_actual = 0;
+
+static vector<string> g_pjs;
+static vector<int> g_lista_mods;
+static vector<int> g_cands;
+static vector<Problema> g_plug;
+
+static const char* TABS[] = {"Personajes", "Todos los mods", "Perfiles", "Plugins"};
+static const int NTABS = 4;
+
+static void avisar(const string& s) { g_aviso = s; g_aviso_t = SDL_GetTicks(); g_dirty = true; }
+
+static void recalcular_pjs() {
+    std::set<string> set;
+    for (auto& m : mods)
+        for (auto& s : m.slots) set.insert(s.first);
+    g_pjs.assign(set.begin(), set.end());
+    std::sort(g_pjs.begin(), g_pjs.end(), [](const string& a, const string& b) {
+        return strcasecmp(nombre_pj(a).c_str(), nombre_pj(b).c_str()) < 0;
     });
-    return out;
 }
-static string leer(const string& p) {
-    FILE* f = fopen(p.c_str(), "rb");
-    if (!f) return "";
-    string s;
-    char buf[4096];
-    size_t n;
-    while ((n = fread(buf, 1, sizeof buf, f)) > 0) s.append(buf, n);
-    fclose(f);
-    return s;
-}
-static bool escribir(const string& p, const string& s) {
-    FILE* f = fopen(p.c_str(), "wb");
-    if (!f) return false;
-    bool ok = fwrite(s.data(), 1, s.size(), f) == s.size();
-    fflush(f);
-    fclose(f);
-    return ok;
-}
-static bool copiar(const string& a, const string& b) {
-    if (!existe(a)) return false;
-    return escribir(b, leer(a));
-}
-static void mkdirs(const string& p) {
-    string acc;
-    for (size_t i = 0; i < p.size(); i++) {
-        acc += p[i];
-        if (p[i] == '/' && acc.size() > strlen(ROOT)) mkdir(acc.c_str(), 0777);
-    }
-    mkdir(p.c_str(), 0777);
-}
-static string ahora(const char* fmt) {
-    time_t t = time(nullptr);
-    struct tm* lt = localtime(&t);
-    char b[64];
-    strftime(b, sizeof b, fmt, lt);
-    return b;
-}
-static string minus(string s) {
-    for (auto& c : s) c = (char)tolower((unsigned char)c);
-    return s;
-}
-static string nombre_pj(const string& pj) {
-    for (int i = 0; NOMBRES_PJ[i][0]; i++)
-        if (pj == NOMBRES_PJ[i][0]) return NOMBRES_PJ[i][1];
-    return pj;
-}
-static string corta(const string& s, size_t n) {
-    if (s.size() <= n) return s;
-    return s.substr(0, n - 1) + "~";
+static void recalcular_mods_lista() {
+    g_lista_mods.clear();
+    for (size_t i = 0; i < mods.size(); i++)
+        if (!g_solo_activos || marcados.count((int)i)) g_lista_mods.push_back((int)i);
 }
 
-// JSON mínimo: lista de números  [1,2,3]
-static vector<u64> json_numeros(const string& s) {
-    vector<u64> out;
-    u64 v = 0;
-    bool en = false;
-    for (char c : s) {
-        if (c >= '0' && c <= '9') {
-            v = v * 10 + (u64)(c - '0');
-            en = true;
-        } else if (en) {
-            out.push_back(v);
-            v = 0;
-            en = false;
-        }
-    }
-    if (en) out.push_back(v);
-    return out;
-}
-// JSON mínimo: objeto de strings  {"a":"b","c":"d"}  (mantiene el orden)
-static vector<std::pair<string, string>> json_pares(const string& s) {
-    vector<std::pair<string, string>> out;
-    vector<string> strs;
-    string cur;
-    bool en = false, esc = false;
-    for (char c : s) {
-        if (!en) {
-            if (c == '"') { en = true; cur.clear(); }
-            continue;
-        }
-        if (esc) { cur += c; esc = false; continue; }
-        if (c == '\\') { esc = true; continue; }
-        if (c == '"') { en = false; strs.push_back(cur); continue; }
-        cur += c;
-    }
-    for (size_t i = 0; i + 1 < strs.size(); i += 2) out.push_back({strs[i], strs[i + 1]});
-    return out;
+// ------------------------------------------------------------------ geometria
+static const int Y_HEADER = 72, Y_STATUS = Y_HEADER + 36, Y_TABS = Y_STATUS + 40;
+static const int Y_LISTA = Y_TABS + 46, FILA = 40;
+static const int Y_FOOT = H - 46;
+static int filas_visibles() { return (Y_FOOT - 8 - Y_LISTA) / FILA; }
+
+static void asegurar_visible(int n) {
+    if (g_sel < 0) g_sel = 0;
+    if (n > 0 && g_sel >= n) g_sel = n - 1;
+    if (g_sel < 0) g_sel = 0;
+    int fv = filas_visibles();
+    if (g_sel < g_scroll) g_scroll = g_sel;
+    if (g_sel >= g_scroll + fv) g_scroll = g_sel - fv + 1;
+    if (g_scroll < 0) g_scroll = 0;
 }
 
-// ------------------------------------------------------------------ datos
-struct Mod {
-    string nombre;
-    u64 hash = 0;
-    std::set<std::pair<string, int>> slots;  // (luchador, slot)
-    bool tiene_plugin = false;
-};
-
-struct Usuario {
-    string carpeta;  // ruta completa de la config
-    string nombre;
-};
-
-static vector<Mod> mods;
-static std::map<u64, int> por_hash;
-static vector<Usuario> usuarios;
-static int u_sel = 0;
-static vector<std::pair<string, string>> workspaces;  // nombre -> archivo
-static string ws_activo, ws_editando;
-static std::set<int> marcados;
-static vector<u64> huerfanos;  // ids del perfil que no corresponden a ninguna carpeta (se conservan)
-static bool cambios = false;
-static string aviso;
-
-static void escanear_mod(Mod& m) {
-    string base = RUTA_MODS + "/" + m.nombre;
-    m.tiene_plugin = existe(base + "/plugin.nro");
-    string f = base + "/fighter";
-    if (es_dir(f)) {
-        // igual que el PC: cualquier carpeta cNN dentro de fighter/<luchador>/ (model, motion, ...)
-        for (auto& pj : listar(f, true)) {
-            vector<std::pair<string, int>> pila = {{f + "/" + pj, 0}};
-            while (!pila.empty()) {
-                auto [dir, prof] = pila.back();
-                pila.pop_back();
-                if (prof > 4) continue;
-                for (auto& c : listar(dir, true)) {
-                    string cl = minus(c);
-                    bool slot = (cl.size() == 3 || cl.size() == 4) && cl[0] == 'c' && isdigit((unsigned char)cl[1]) &&
-                                isdigit((unsigned char)cl[2]) && (cl.size() == 3 || isdigit((unsigned char)cl[3]));
-                    if (slot) m.slots.insert({minus(pj), atoi(cl.c_str() + 1)});
-                    else pila.push_back({dir + "/" + c, prof + 1});
-                }
-            }
-        }
-    }
-    // íconos de selección: ui/replace(_patch)/chara/chara_N/chara_N_<pj>_NN.bntx
-    for (const char* sub : {"/ui/replace/chara", "/ui/replace_patch/chara"}) {
-        string ch = base + sub;
-        if (!es_dir(ch)) continue;
-        for (auto& d : listar(ch, true)) {
-            for (auto& a : listar(ch + "/" + d, false)) {
-                string l = minus(a);
-                size_t p = l.rfind(".bntx");
-                if (p == string::npos || p < 4) continue;
-                size_t us = l.rfind('_', p - 1);
-                size_t us2 = (us == string::npos || us == 0) ? string::npos : l.rfind('_', us - 1);
-                if (us == string::npos || us2 == string::npos) continue;
-                string pj = l.substr(us2 + 1, us - us2 - 1);
-                string num = l.substr(us + 1, p - us - 1);
-                if (pj.empty() || num.empty() || !isdigit((unsigned char)num[0])) continue;
-                if (nombre_pj(pj) == pj) continue;  // solo luchadores conocidos (evita eflame_first, climber, ...)
-                m.slots.insert({pj, atoi(num.c_str())});
-            }
-        }
-    }
-}
-
-static void cargar_mods(void (*progreso)(size_t, size_t)) {
-    mods.clear();
-    por_hash.clear();
-    vector<string> ns;
-    for (auto& n : listar(RUTA_MODS, true))
-        if (!n.empty() && n[0] != '.') ns.push_back(n);
-    for (size_t i = 0; i < ns.size(); i++) {
-        Mod m;
-        m.nombre = ns[i];
-        m.hash = hash_mod(ns[i]);
-        escanear_mod(m);
-        por_hash[m.hash] = (int)mods.size();
-        mods.push_back(m);
-        if (progreso && (i % 8 == 0 || i + 1 == ns.size())) progreso(i + 1, ns.size());
-    }
-}
-
-static string nombre_usuario(const string& id) {
-    if (id == "1154384528486163014") return "Perfil Link (Nintendo)";
-    if (id == "1152921504611340241") return "Perfil Mario (Nextendo/offline)";
-    return "Usuario ..." + id.substr(id.size() > 5 ? id.size() - 5 : 0);
-}
-
-static void cargar_usuarios() {
-    usuarios.clear();
-    for (auto& u : listar(RUTA_CONFIG, true)) {
-        for (auto& p : listar(RUTA_CONFIG + "/" + u, true)) {
-            string rp = RUTA_CONFIG + "/" + u + "/" + p;
-            if (existe(rp + "/workspace_list") || existe(rp + "/presets")) usuarios.push_back({rp, nombre_usuario(u)});
-        }
-    }
-}
-
-static string archivo_ws(const string& nombre) {
-    for (auto& w : workspaces)
-        if (w.first == nombre) return w.second;
-    return nombre == "Default" ? "presets" : nombre;
-}
-
-static void cargar_ws(const string& nombre) {
-    ws_editando = nombre;
-    marcados.clear();
-    huerfanos.clear();
-    string rp = usuarios[u_sel].carpeta;
-    for (u64 id : json_numeros(leer(rp + "/" + archivo_ws(nombre)))) {
-        auto it = por_hash.find(id);
-        if (it != por_hash.end()) marcados.insert(it->second);
-        else huerfanos.push_back(id);
-    }
-    cambios = false;
-}
-
-static void cargar_usuario(int i) {
-    u_sel = i;
-    string rp = usuarios[i].carpeta;
-    workspaces = json_pares(leer(rp + "/workspace_list"));
-    if (workspaces.empty()) workspaces.push_back({"Default", "presets"});
-    ws_activo = leer(rp + "/workspace");
-    while (!ws_activo.empty() && (ws_activo.back() == '\n' || ws_activo.back() == '\r' || ws_activo.back() == ' '))
-        ws_activo.pop_back();
-    if (ws_activo.empty()) ws_activo = "Default";
-    bool hay = false;
-    for (auto& w : workspaces)
-        if (w.first == ws_activo) hay = true;
-    cargar_ws(hay ? ws_activo : workspaces[0].first);
-}
-
-static void respaldar(const string& carpeta, const string& archivo) {
-    string src = carpeta + "/" + archivo;
-    if (!existe(src)) return;
-    string d = carpeta + "/_respaldos_gestor";
-    mkdirs(d);
-    copiar(src, d + "/" + archivo + "__" + ahora("%Y%m%d_%H%M%S"));
-}
-
-static bool guardar() {
-    string rp = usuarios[u_sel].carpeta;
-    string arch = archivo_ws(ws_editando);
-    respaldar(rp, arch);
-    string s = "[";
-    bool primero = true;
-    vector<int> ord(marcados.begin(), marcados.end());
-    std::sort(ord.begin(), ord.end(), [](int a, int b) { return strcasecmp(mods[a].nombre.c_str(), mods[b].nombre.c_str()) < 0; });
-    for (int i : ord) {
-        if (!primero) s += ",";
-        s += std::to_string(mods[i].hash);
-        primero = false;
-    }
-    for (u64 h : huerfanos) {
-        if (!primero) s += ",";
-        s += std::to_string(h);
-        primero = false;
-    }
-    s += "]";
-    bool ok = escribir(rp + "/" + arch, s);
-    // verificar releyendo
-    if (ok) ok = json_numeros(leer(rp + "/" + arch)).size() == marcados.size() + huerfanos.size();
-    if (ok) cambios = false;
-    return ok;
-}
-
-static bool activar_ws(const string& nombre) {
-    string rp = usuarios[u_sel].carpeta;
-    respaldar(rp, "workspace");
-    if (!escribir(rp + "/workspace", nombre)) return false;
-    ws_activo = nombre;
-    return true;
-}
-
-// ocupación (luchador, slot) -> mods activos
-static std::map<std::pair<string, int>, vector<int>> ocupacion() {
-    std::map<std::pair<string, int>, vector<int>> occ;
-    for (int i : marcados)
-        for (auto& s : mods[i].slots) occ[s].push_back(i);
-    return occ;
-}
-static bool en_choque(int i) {
-    if (!marcados.count(i)) return false;
-    auto occ = ocupacion();
-    for (auto& s : mods[i].slots)
-        if (occ[s].size() > 1) return true;
-    return false;
-}
-
-// ------------------------------------------------------------------ plugins
-static string modo_actual() {
-    int on = 0, n = 0;
-    for (int i = 0; PLUGINS_NEXTENDO[i]; i++, n++)
-        if (existe(RUTA_SKYLINE + "/plugins/" + PLUGINS_NEXTENDO[i])) on++;
-    if (on == 0) return "NINTENDO";
-    if (on == n) return "NEXTENDO";
-    return "MEZCLADO (" + std::to_string(on) + "/" + std::to_string(n) + ")";
-}
-
-static string cambiar_modo(bool nextendo) {
-    string on = RUTA_SKYLINE + "/plugins", off = RUTA_SKYLINE + "/OFF_plugins";
-    mkdirs(off);
-    int movidos = 0, faltan = 0;
-    for (int i = 0; PLUGINS_NEXTENDO[i]; i++) {
-        string a = on + "/" + PLUGINS_NEXTENDO[i], b = off + "/" + PLUGINS_NEXTENDO[i];
-        if (nextendo) {
-            if (!existe(a) && existe(b)) { if (rename(b.c_str(), a.c_str()) == 0) movidos++; }
-            else if (!existe(a)) faltan++;
-        } else {
-            if (existe(a)) {
-                if (existe(b)) { string bb = b + "_" + ahora("%H%M%S"); rename(b.c_str(), bb.c_str()); }
-                if (rename(a.c_str(), b.c_str()) == 0) movidos++;
-            }
-        }
-    }
-    string r = string(nextendo ? "Modo NEXTENDO" : "Modo NINTENDO") + ": " + std::to_string(movidos) + " plugin(s) movidos";
-    if (faltan) r += ", " + std::to_string(faltan) + " no encontrados";
-    return r + ". Reinicia Smash para aplicar.";
-}
-
-struct Problema { string archivo, motivo; };
-
-static vector<Problema> revisar_plugins() {
-    vector<Problema> out;
-    string d = RUTA_SKYLINE + "/plugins";
-    vector<string> arcs;
-    for (auto& f : listar(d, false)) {
-        string l = minus(f);
-        if (es_dir(d + "/" + f)) { out.push_back({f, "es una carpeta"}); continue; }
-        bool nro = l.size() > 4 && l.compare(l.size() - 4, 4, ".nro") == 0;
-        if (!nro) {
-            out.push_back({f, l.find("arcropolis") != string::npos ? "respaldo de ARCropolis: queda DOBLE -> crash"
-                                                                   : "no es .nro: Skyline igual lo intenta cargar"});
-            continue;
-        }
-        if (l.find("(1)") != string::npos || l.find("copy") != string::npos || l.find("copia") != string::npos) {
-            out.push_back({f, "parece una copia duplicada"});
-            continue;
-        }
-        if (l.find("arcropolis") != string::npos) arcs.push_back(f);
-    }
-    if (arcs.size() > 1)
-        for (auto& f : arcs)
-            if (minus(f) != "libarcropolis.nro") out.push_back({f, "segundo ARCropolis -> crash"});
-    return out;
-}
-
-static int sacar_plugins(const vector<Problema>& ps) {
-    string dst = RUTA_REVISAR + "/plugins sacados/" + ahora("%Y-%m-%d");
-    mkdirs(dst);
-    int n = 0;
-    for (auto& p : ps) {
-        string a = RUTA_SKYLINE + "/plugins/" + p.archivo, b = dst + "/" + p.archivo;
-        if (existe(b)) b += "_" + ahora("%H%M%S");
-        if (rename(a.c_str(), b.c_str()) == 0) n++;
-    }
-    return n;
-}
-
-// ------------------------------------------------------------------ interfaz (consola de texto)
-#define CLR "\x1b[2J\x1b[1;1H"
-#define RST "\x1b[0m"
-#define ROJO "\x1b[31;1m"
-#define VERDE "\x1b[32;1m"
-#define ORO "\x1b[33;1m"
-#define CIAN "\x1b[36;1m"
-#define GRIS "\x1b[37m"
-#define BLANCO "\x1b[37;1m"
-
-static const int FILAS_LISTA = 33;
-static PadState pad;
-
-struct Entrada { u64 down; };
-
-// Repetición al mantener arriba/abajo
-static u64 leer_botones() {
-    static int cont = 0;
-    padUpdate(&pad);
-    u64 down = padGetButtonsDown(&pad);
-    u64 held = padGetButtons(&pad);
-    u64 dirs = HidNpadButton_AnyUp | HidNpadButton_AnyDown | HidNpadButton_AnyLeft | HidNpadButton_AnyRight;
-    if (held & dirs) {
-        cont++;
-        if (cont > 20 && cont % 4 == 0) down |= (held & dirs);
-    } else cont = 0;
-    return down;
-}
-
-static void cabecera(const char* titulo) {
-    printf(CLR ORO " ULTIMATE MOD CHANGER" GRIS "  Switch  " ORO "by Jullz" RST "\n");
-    printf(GRIS "%s" RST "\n", string(79, '-').c_str());
-    if (!usuarios.empty())
-        printf(" " CIAN "%s" RST "  |  editando: " BLANCO "%s" RST "%s  |  Smash carga: " VERDE "%s" RST "\n",
-               corta(usuarios[u_sel].nombre, 30).c_str(), corta(ws_editando, 14).c_str(),
-               cambios ? ROJO " *sin guardar*" RST : "", corta(ws_activo, 14).c_str());
-    printf(" " ORO "%s" RST "\n", titulo);
-    printf(GRIS "%s" RST "\n", string(79, '-').c_str());
-}
-static void pie(const char* ayuda) {
-    printf("\x1b[44;1H" GRIS "%s" RST, string(79, '-').c_str());
-    printf("\x1b[45;1H %s", ayuda);
-    if (!aviso.empty()) printf("\x1b[43;1H " ORO "%s" RST, corta(aviso, 78).c_str());
-}
-
-static bool confirmar(const string& txt) {
-    while (appletMainLoop()) {
-        printf(CLR "\n\n " ORO "%s" RST "\n\n  A = Si      B = No\n", txt.c_str());
-        consoleUpdate(NULL);
-        u64 k = leer_botones();
-        if (k & HidNpadButton_A) return true;
-        if (k & HidNpadButton_B) return false;
-    }
-    return false;
-}
-
-static void mensaje(const string& txt) {
-    while (appletMainLoop()) {
-        printf(CLR "\n\n %s\n\n  A = OK\n", txt.c_str());
-        consoleUpdate(NULL);
-        if (leer_botones() & (HidNpadButton_A | HidNpadButton_B)) return;
-    }
-}
-
-static void mover_cursor(u64 k, int& sel, int n) {
-    if (n <= 0) { sel = 0; return; }
-    if (k & HidNpadButton_AnyUp) sel--;
-    if (k & HidNpadButton_AnyDown) sel++;
-    if (k & HidNpadButton_AnyLeft) sel -= FILAS_LISTA;
-    if (k & HidNpadButton_AnyRight) sel += FILAS_LISTA;
-    if (sel < 0) sel = (k & HidNpadButton_AnyLeft) ? 0 : n - 1;
-    if (sel >= n) sel = (k & HidNpadButton_AnyRight) ? n - 1 : 0;
-}
-
-static string slots_txt(const Mod& m, const string& solo_pj = "") {
+static string slots_txt(const Mod& m, const string& solo = "") {
     std::map<string, vector<int>> por;
     for (auto& s : m.slots)
-        if (solo_pj.empty() || s.first == solo_pj) por[s.first].push_back(s.second);
+        if (solo.empty() || s.first == solo) por[s.first].push_back(s.second);
     string r;
     for (auto& p : por) {
-        if (!r.empty()) r += " ";
-        if (solo_pj.empty()) r += nombre_pj(p.first) + ":";
+        if (!r.empty()) r += "  ";
+        if (solo.empty()) r += nombre_pj(p.first) + " ";
         for (size_t i = 0; i < p.second.size(); i++) {
-            char b[8];
-            snprintf(b, sizeof b, "%sC%02d", i ? "," : "", p.second[i]);
-            r += b;
+            char b[8]; snprintf(b, sizeof b, "%sC%02d", i ? "," : "", p.second[i]); r += b;
         }
     }
-    return r.empty() ? "-" : r;
+    return r;
 }
 
-// --- elegir mod para un slot
-static void pantalla_slot(const string& pj, int slot) {
-    vector<int> cands;
-    for (size_t i = 0; i < mods.size(); i++)
-        if (mods[i].slots.count({pj, slot})) cands.push_back((int)i);
-    int sel = 0;
-    for (size_t i = 0; i < cands.size(); i++)
-        if (marcados.count(cands[i])) { sel = (int)i + 1; break; }
-    while (appletMainLoop()) {
-        char t[96];
-        snprintf(t, sizeof t, "%s  C%02d  -  elige un mod (uno solo por slot)", nombre_pj(pj).c_str(), slot);
-        cabecera(t);
-        int n = (int)cands.size() + 1;
-        int ini = std::max(0, std::min(sel - FILAS_LISTA / 2, n - FILAS_LISTA));
-        for (int r = ini; r < std::min(n, ini + FILAS_LISTA); r++) {
-            bool cur = r == sel;
-            printf("%s", cur ? "\x1b[7m" : "");
-            if (r == 0) printf(" (original del juego)");
-            else {
-                const Mod& m = mods[cands[r - 1]];
-                printf(" %s %-48s %s", marcados.count(cands[r - 1]) ? VERDE "[x]" : GRIS "[ ]",
-                       corta(m.nombre, 48).c_str(), corta(slots_txt(m, pj), 22).c_str());
-            }
-            printf(RST "\n");
-        }
-        pie("A elegir   B volver   (si el mod ocupa varios slots, se asigna en todos)");
-        consoleUpdate(NULL);
-        u64 k = leer_botones();
-        mover_cursor(k, sel, n);
-        if (k & HidNpadButton_B) return;
-        if (k & HidNpadButton_A) {
-            // apagar lo que esté en este slot
-            for (int c : cands) marcados.erase(c);
-            if (sel > 0) {
-                int m = cands[sel - 1];
-                // apagar lo que choque con cualquier slot del elegido (mismo luchador)
-                for (auto& s : mods[m].slots) {
-                    if (s.first != pj) continue;
-                    for (size_t i = 0; i < mods.size(); i++)
-                        if ((int)i != m && mods[i].slots.count(s)) marcados.erase((int)i);
-                }
-                marcados.insert(m);
-            }
-            cambios = true;
-            return;
-        }
+// ------------------------------------------------------------------ piezas de UI
+static void dibujar_header() {
+    for (int x = 0; x < W; x++) {
+        double t = (double)x / (W * 0.6);
+        if (t > 1) t = 1;
+        Uint8 r = (Uint8)(C_HEADER.r + (C_FONDO.r - C_HEADER.r) * t);
+        Uint8 g = (Uint8)(C_HEADER.g + (C_FONDO.g - C_HEADER.g) * t);
+        Uint8 b = (Uint8)(C_HEADER.b + (C_FONDO.b - C_HEADER.b) * t);
+        SDL_SetRenderDrawColor(ren, r, g, b, 255);
+        SDL_RenderDrawLine(ren, x, 0, x, Y_HEADER);
     }
+    for (int k = 0; k < 6; k++) {
+        int x = W - 70 - k * 46;
+        thickLineRGBA(ren, x, 0, x - 40, Y_HEADER, 12, 0x17, 0x1a, 0x25, 255);
+    }
+    texto(f_big, "ULTIMATE MOD CHANGER", 22, 16, C_TXT, 0);
+    int tw = ancho_texto(f_big, "ULTIMATE MOD CHANGER");
+    texto(f_med, "by Jullz", 22 + tw + 14, 28, C_ORO, 0);
+    SDL_SetRenderDrawColor(ren, C_ORO.r, C_ORO.g, C_ORO.b, 255);
+    SDL_RenderDrawLine(ren, 0, Y_HEADER, W, Y_HEADER);
 }
 
-// --- grilla C00-C07 de un personaje
-static void pantalla_personaje(const string& pj) {
-    int sel = 0;
-    while (appletMainLoop()) {
-        auto occ = ocupacion();
-        cabecera((nombre_pj(pj) + " (" + pj + ")  -  un mod por slot").c_str());
+static void dibujar_status() {
+    int y = Y_HEADER + 8;
+    if (usuarios.empty()) return;
+    rbox(16, y, 34, 26, 6, C_PANEL2);
+    texto(f_med, "L", 33, y + 2, C_SUAVE, 1);
+    hit(16, y, 34, 26, HK_BTN, BTN_USER_PREV);
+    string u = usuarios[u_sel].nombre;
+    texto(f_med, recorta(f_med, u, 360), 58, y + 2, C_CIAN, 0);
+    int uw = std::min(360, ancho_texto(f_med, u));
+    rbox(58 + uw + 10, y, 34, 26, 6, C_PANEL2);
+    texto(f_med, "R", 58 + uw + 27, y + 2, C_SUAVE, 1);
+    hit(58 + uw + 10, y, 34, 26, HK_BTN, BTN_USER_NEXT);
+    string ed = "Editando: " + ws_editando + (cambios ? " *" : "");
+    texto(f_med, ed, 660, y + 2, cambios ? C_ROJO : C_TXT, 1);
+    string ac = "Smash carga: " + ws_activo;
+    texto(f_med, ac, W - 20, y + 2, C_VERDE, 2);
+}
+
+static void dibujar_tabs() {
+    int x = 16;
+    for (int i = 0; i < NTABS; i++) {
+        int tw = ancho_texto(f_med, TABS[i]) + 28;
+        bool act = (g_pant <= P_PLUGINS) ? (g_tab == i) : (i == 0);
+        if (act) rbox(x, Y_TABS, tw, 34, 8, C_PANEL2);
+        texto(f_med, TABS[i], x + 14, Y_TABS + 5, act ? C_ORO : C_SUAVE, 0);
+        if (act) {
+            SDL_SetRenderDrawColor(ren, C_ORO.r, C_ORO.g, C_ORO.b, 255);
+            SDL_RenderDrawLine(ren, x + 8, Y_TABS + 33, x + tw - 8, Y_TABS + 33);
+        }
+        hit(x, Y_TABS, tw, 34, HK_TAB, i);
+        x += tw + 8;
+    }
+    int bx = W - 16;
+    const char* b2 = "Abrir Smash";
+    int w2 = ancho_texto(f_med, b2) + 28;
+    bx -= w2; rbox(bx, Y_TABS, w2, 34, 8, C_PANEL2); texto(f_med, b2, bx + 14, Y_TABS + 5, C_TXT, 0);
+    hit(bx, Y_TABS, w2, 34, HK_BTN, BTN_SMASH);
+    bx -= 10;
+    const char* b1 = "Guardar";
+    int w1 = ancho_texto(f_med, b1) + 28;
+    bx -= w1; rbox(bx, Y_TABS, w1, 34, 8, cambios ? C_SELF : C_PANEL2);
+    texto(f_med, b1, bx + 14, Y_TABS + 5, C_TXT, 0);
+    hit(bx, Y_TABS, w1, 34, HK_BTN, BTN_GUARDAR);
+}
+
+static void panel_lista() { rbox(12, Y_LISTA - 6, W - 24, Y_FOOT - Y_LISTA, 10, C_PANEL); }
+
+static void fila_fondo(int iv, int fr, bool sel) {
+    int y = Y_LISTA + iv * FILA;
+    Col c = (fr % 2) ? C_PAR : C_PANEL;
+    if (sel) c = C_SELF;
+    box(18, y, W - 36, FILA - 2, c);
+    if (sel) { SDL_SetRenderDrawColor(ren, C_ORO.r, C_ORO.g, C_ORO.b, 255);
+               SDL_Rect b{18, y, 4, FILA - 2}; SDL_RenderFillRect(ren, &b); }
+}
+
+static void scrollbar(int total) {
+    int fv = filas_visibles();
+    if (total <= fv) return;
+    int trackx = W - 22, tracky = Y_LISTA, trackh = fv * FILA;
+    box(trackx, tracky, 5, trackh, C_PANEL2);
+    int th = std::max(24, trackh * fv / total);
+    int ty = tracky + (trackh - th) * g_scroll / std::max(1, total - fv);
+    rbox(trackx, ty, 5, th, 2, C_BORDE);
+}
+
+static void dibujar_footer(const string& ayuda) {
+    SDL_SetRenderDrawColor(ren, C_BORDE.r, C_BORDE.g, C_BORDE.b, 255);
+    SDL_RenderDrawLine(ren, 0, Y_FOOT, W, Y_FOOT);
+    texto(f_sml, ayuda, 18, Y_FOOT + 10, C_SUAVE, 0);
+    if (!g_aviso.empty() && SDL_GetTicks() - g_aviso_t < 6000)
+        texto(f_sml, g_aviso, W - 18, Y_FOOT + 10, C_ORO, 2);
+}
+
+// ------------------------------------------------------------------ pantallas
+static void pant_personajes() {
+    asegurar_visible((int)g_pjs.size());
+    auto occ = ocupacion();
+    int fv = filas_visibles();
+    for (int i = 0; i < fv && g_scroll + i < (int)g_pjs.size(); i++) {
+        int idx = g_scroll + i;
+        const string& pj = g_pjs[idx];
+        bool sel = idx == g_sel;
+        fila_fondo(i, idx, sel);
+        int y = Y_LISTA + i * FILA + 9;
+        int activos = 0; bool choque = false;
         for (int s = 0; s < 8; s++) {
-            auto& v = occ[{pj, s}];
-            printf("%s C%02d  ", s == sel ? "\x1b[7m" : "", s);
-            if (v.empty()) printf(GRIS "(original del juego)");
-            else if (v.size() == 1) printf(VERDE "%s", corta(mods[v[0]].nombre, 66).c_str());
-            else {
-                string j;
-                for (int i : v) j += (j.empty() ? "" : " | ") + mods[i].nombre;
-                printf(ROJO "CHOQUE: %s", corta(j, 62).c_str());
-            }
-            printf(RST "\n\n");
+            auto it = occ.find({pj, s});
+            if (it != occ.end() && !it->second.empty()) activos++;
+            if (it != occ.end() && it->second.size() > 1) choque = true;
         }
-        pie("A elegir mod   Y dejar original   B volver");
-        consoleUpdate(NULL);
-        u64 k = leer_botones();
-        if (k & HidNpadButton_AnyUp) sel = (sel + 7) % 8;
-        if (k & HidNpadButton_AnyDown) sel = (sel + 1) % 8;
-        if (k & HidNpadButton_B) return;
-        if (k & HidNpadButton_A) pantalla_slot(pj, sel);
-        if (k & HidNpadButton_Y) {
-            for (size_t i = 0; i < mods.size(); i++)
-                if (mods[i].slots.count({pj, sel})) marcados.erase((int)i);
-            cambios = true;
-        }
+        texto(f_med, recorta(f_med, nombre_pj(pj) + "  (" + pj + ")", 520), 34, y, sel ? C_TXT : (choque ? C_ROJO : C_TXT), 0);
+        char b[48]; snprintf(b, sizeof b, "%d/8 slots con mod", activos);
+        texto(f_med, b, W - 60, y, sel ? C_TXT : C_SUAVE, 2);
+        hit(18, Y_LISTA + i * FILA, W - 36, FILA - 2, HK_ROW, idx);
     }
+    scrollbar((int)g_pjs.size());
+    dibujar_footer("A / toque: abrir personaje     L/R: cambiar usuario     + : guardar y salir");
 }
 
-static void pantalla_personajes() {
-    int sel = 0;
-    while (appletMainLoop()) {
-        std::set<string> pjs_set;
-        for (auto& m : mods)
-            for (auto& s : m.slots) pjs_set.insert(s.first);
-        vector<string> pjs(pjs_set.begin(), pjs_set.end());
-        std::sort(pjs.begin(), pjs.end(), [](const string& a, const string& b) {
-            return strcasecmp(nombre_pj(a).c_str(), nombre_pj(b).c_str()) < 0;
-        });
-        auto occ = ocupacion();
-        cabecera("Personajes  (rojo = choque en algun slot)");
-        int n = (int)pjs.size();
-        int ini = std::max(0, std::min(sel - FILAS_LISTA / 2, n - FILAS_LISTA));
-        for (int r = ini; r < std::min(n, ini + FILAS_LISTA); r++) {
-            const string& pj = pjs[r];
-            int activos = 0;
-            bool choque = false;
-            for (int s = 0; s < 8; s++) {
-                auto it = occ.find({pj, s});
-                if (it != occ.end() && !it->second.empty()) activos++;
-                if (it != occ.end() && it->second.size() > 1) choque = true;
-            }
-            printf("%s %s%-30s" RST "%s  %d/8 slots con mod" RST "\n", r == sel ? "\x1b[7m" : "",
-                   choque ? ROJO : BLANCO, corta(nombre_pj(pj) + " (" + pj + ")", 30).c_str(), r == sel ? "\x1b[7m" : "",
-                   activos);
-        }
-        pie("A abrir   B volver");
-        consoleUpdate(NULL);
-        u64 k = leer_botones();
-        mover_cursor(k, sel, n);
-        if (k & HidNpadButton_B) return;
-        if ((k & HidNpadButton_A) && n) pantalla_personaje(pjs[sel]);
+static void pant_mods() {
+    recalcular_mods_lista();
+    asegurar_visible((int)g_lista_mods.size());
+    int fv = filas_visibles();
+    for (int i = 0; i < fv && g_scroll + i < (int)g_lista_mods.size(); i++) {
+        int idx = g_scroll + i;
+        int mi = g_lista_mods[idx];
+        bool sel = idx == g_sel, on = marcados.count(mi), ch = en_choque(mi);
+        fila_fondo(i, idx, sel);
+        int y = Y_LISTA + i * FILA;
+        rborde(36, y + 8, 22, 22, 4, on ? C_VERDE : C_BORDE);
+        if (on) texto(f_med, "x", 47, y + 7, ch ? C_ROJO : C_VERDE, 1);
+        Col cn = sel ? C_TXT : (on ? (ch ? C_ROJO : C_VERDE) : C_SUAVE);
+        string nm = mods[mi].nombre + (mods[mi].tiene_plugin ? "  [plugin]" : "");
+        texto(f_med, recorta(f_med, nm, 740), 72, y + 9, cn, 0);
+        texto(f_sml, recorta(f_sml, slots_txt(mods[mi]), 330), W - 60, y + 11, sel ? C_TXT : C_SUAVE, 2);
+        hit(18, y, W - 36, FILA - 2, HK_ROW, idx);
     }
+    scrollbar((int)g_lista_mods.size());
+    char info[80]; snprintf(info, sizeof info, "%zu activos de %zu   (rojo = choca)", marcados.size(), mods.size());
+    dibujar_footer(string("A / toque: prender-apagar     X: ") + (g_solo_activos ? "ver todos" : "solo activos") + "     " + info);
 }
 
-static void pantalla_todos() {
-    int sel = 0;
-    bool solo_activos = false;
-    while (appletMainLoop()) {
-        vector<int> lista;
-        for (size_t i = 0; i < mods.size(); i++)
-            if (!solo_activos || marcados.count((int)i)) lista.push_back((int)i);
-        cabecera(solo_activos ? "Mods ACTIVOS del perfil" : "Todos los mods de la SD");
-        int n = (int)lista.size();
-        if (sel >= n) sel = std::max(0, n - 1);
-        int ini = std::max(0, std::min(sel - FILAS_LISTA / 2, n - FILAS_LISTA));
-        for (int r = ini; r < std::min(n, ini + FILAS_LISTA); r++) {
-            int i = lista[r];
-            bool on = marcados.count(i);
-            const char* col = on ? (en_choque(i) ? ROJO : VERDE) : GRIS;
-            printf("%s%s[%c] %-46s %s" RST "\n", r == sel ? "\x1b[7m" : "", col, on ? 'x' : ' ',
-                   corta(mods[i].nombre + (mods[i].tiene_plugin ? " [plugin]" : ""), 46).c_str(),
-                   corta(slots_txt(mods[i]), 28).c_str());
-        }
-        printf(GRIS " %zu activos de %zu" RST "\n", marcados.size(), mods.size());
-        pie("A prender/apagar   X solo activos/todos   B volver   (rojo = choca)");
-        consoleUpdate(NULL);
-        u64 k = leer_botones();
-        mover_cursor(k, sel, n);
-        if (k & HidNpadButton_B) return;
-        if (k & HidNpadButton_X) { solo_activos = !solo_activos; sel = 0; }
-        if ((k & HidNpadButton_A) && n) {
-            int i = lista[sel];
-            if (marcados.count(i)) marcados.erase(i);
-            else marcados.insert(i);
-            cambios = true;
-        }
+static void pant_perfiles() {
+    asegurar_visible((int)workspaces.size());
+    int fv = filas_visibles();
+    for (int i = 0; i < fv && g_scroll + i < (int)workspaces.size(); i++) {
+        int idx = g_scroll + i;
+        auto& w = workspaces[idx];
+        bool sel = idx == g_sel;
+        fila_fondo(i, idx, sel);
+        int y = Y_LISTA + i * FILA + 9;
+        int cnt = (int)json_numeros(leer(usuarios[u_sel].carpeta + "/" + w.second)).size();
+        texto(f_med, recorta(f_med, w.first, 420), 34, y, C_TXT, 0);
+        char b[40]; snprintf(b, sizeof b, "%d mods", cnt);
+        texto(f_med, b, 520, y, sel ? C_TXT : C_SUAVE, 0);
+        if (w.first == ws_activo) texto(f_med, "lo carga Smash", 700, y, C_VERDE, 0);
+        if (w.first == ws_editando) texto(f_med, "editando", W - 60, y, C_ORO, 2);
+        hit(18, Y_LISTA + i * FILA, W - 36, FILA - 2, HK_ROW, idx);
     }
+    scrollbar((int)workspaces.size());
+    dibujar_footer("A: editar este perfil     Y: editar + que Smash lo cargue     B: volver");
 }
 
-static void pantalla_perfiles() {
-    int sel = 0;
-    for (size_t i = 0; i < workspaces.size(); i++)
-        if (workspaces[i].first == ws_editando) sel = (int)i;
-    while (appletMainLoop()) {
-        cabecera("Perfiles de mods de este usuario");
-        for (size_t i = 0; i < workspaces.size(); i++) {
-            const auto& w = workspaces[i];
-            int cnt = (int)json_numeros(leer(usuarios[u_sel].carpeta + "/" + w.second)).size();
-            printf("%s %-28s %4d mods  %s%s" RST "\n", (int)i == sel ? "\x1b[7m" : "", corta(w.first, 28).c_str(), cnt,
-                   w.first == ws_activo ? VERDE "<- lo carga Smash " : "", w.first == ws_editando ? ORO "<- editando" : "");
-        }
-        pie("A editar este   Y editar + que Smash lo cargue   B volver");
-        consoleUpdate(NULL);
-        u64 k = leer_botones();
-        mover_cursor(k, sel, (int)workspaces.size());
-        if (k & HidNpadButton_B) return;
-        if (k & (HidNpadButton_A | HidNpadButton_Y)) {
-            if (cambios && !confirmar("Tienes cambios sin guardar en '" + ws_editando + "'. Descartarlos?")) continue;
-            cargar_ws(workspaces[sel].first);
-            if (k & HidNpadButton_Y) aviso = activar_ws(ws_editando) ? "Smash cargara '" + ws_editando + "'."
-                                                                       : "No pude escribir el perfil activo.";
-            else aviso = "Editando '" + ws_editando + "'.";
-            return;
+static void pant_plugins() {
+    g_plug = revisar_plugins();
+    int y = Y_LISTA + 4;
+    texto(f_med, "Modo online actual: ", 30, y, C_SUAVE, 0);
+    texto(f_med, modo_actual(), 30 + ancho_texto(f_med, "Modo online actual: "), y, C_CIAN, 0);
+    y += 44;
+    if (g_plug.empty()) texto(f_med, "Carpeta de plugins limpia.", 30, y, C_VERDE, 0);
+    else {
+        texto(f_med, "Archivos que pueden botar el juego:", 30, y, C_ROJO, 0);
+        y += 36;
+        for (auto& p : g_plug) {
+            rbox(24, y, W - 48, 48, 8, C_PAR);
+            texto(f_med, recorta(f_med, p.archivo, W - 120), 36, y + 4, C_TXT, 0);
+            texto(f_sml, recorta(f_sml, p.motivo, W - 120), 36, y + 26, C_SUAVE, 0);
+            y += 56;
         }
     }
+    int by = Y_FOOT - 56, x = 24;
+    auto btn = [&](int w, const char* t, Col c, int id) {
+        rbox(x, by, w, 40, 8, c); texto(f_med, t, x + w / 2, by + 8, C_TXT, 1);
+        hit(x, by, w, 40, HK_BTN, id); x += w + 12;
+    };
+    if (!g_plug.empty()) btn(230, "Sacar los problemas", C_SELF, BTN_SACAR);
+    btn(280, "Modo NINTENDO (P. Link)", C_PANEL2, BTN_NINTENDO);
+    btn(290, "Modo NEXTENDO (P. Mario)", C_PANEL2, BTN_NEXTENDO);
+    dibujar_footer("Toca un boton.     B: volver");
 }
 
-static void pantalla_plugins() {
-    while (appletMainLoop()) {
-        auto ps = revisar_plugins();
-        cabecera("Revision de plugins (skyline/plugins)");
-        printf(" Modo online actual: " CIAN "%s" RST "\n\n", modo_actual().c_str());
-        if (ps.empty()) printf(VERDE " Carpeta de plugins limpia." RST "\n");
+static void pant_char() {
+    auto occ = ocupacion();
+    texto(f_big, nombre_pj(g_pj_actual) + "  (" + g_pj_actual + ")", 30, Y_LISTA - 2, C_ORO, 0);
+    int y0 = Y_LISTA + 44;
+    for (int s = 0; s < 8; s++) {
+        bool sel = s == g_sel;
+        int y = y0 + s * 46;
+        box(24, y, W - 48, 42, sel ? C_SELF : (s % 2 ? C_PAR : C_PANEL2));
+        if (sel) { SDL_SetRenderDrawColor(ren, C_ORO.r, C_ORO.g, C_ORO.b, 255);
+                   SDL_Rect b{24, y, 4, 42}; SDL_RenderFillRect(ren, &b); }
+        char cs[6]; snprintf(cs, sizeof cs, "C%02d", s);
+        texto(f_med, cs, 40, y + 9, C_ORO, 0);
+        auto& v = occ[{g_pj_actual, s}];
+        if (v.empty()) texto(f_med, "(original del juego)", 110, y + 9, C_SUAVE, 0);
+        else if (v.size() == 1) texto(f_med, recorta(f_med, mods[v[0]].nombre, W - 200), 110, y + 9, C_VERDE, 0);
         else {
-            printf(ROJO " Archivos que pueden botar el juego:" RST "\n\n");
-            for (auto& p : ps) printf("  " BLANCO "%s" RST "\n     " GRIS "%s" RST "\n", corta(p.archivo, 70).c_str(), p.motivo.c_str());
+            string j; for (int i : v) j += (j.empty() ? "" : " | ") + mods[i].nombre;
+            texto(f_med, "CHOQUE: " + recorta(f_med, j, W - 280), 110, y + 9, C_ROJO, 0);
         }
-        printf("\n\n" GRIS " Plugins cargados:" RST "\n");
-        for (auto& f : listar(RUTA_SKYLINE + "/plugins", false)) printf("   %s\n", corta(f, 74).c_str());
-        pie(ps.empty() ? "L modo NINTENDO   R modo NEXTENDO   B volver"
-                       : "A sacar los problemas   L modo NINTENDO   R modo NEXTENDO   B volver");
-        consoleUpdate(NULL);
-        u64 k = leer_botones();
-        if (k & HidNpadButton_B) return;
-        if ((k & HidNpadButton_A) && !ps.empty()) {
-            int n = sacar_plugins(ps);
-            aviso = std::to_string(n) + " archivo(s) movidos a ultimate/_REVISAR_Y_BORRAR/plugins sacados";
-        }
-        if ((k & HidNpadButton_L) && confirmar("Modo NINTENDO: apagar plugins de Nextendo (para el online oficial)?"))
-            aviso = cambiar_modo(false);
-        if ((k & HidNpadButton_R) && confirmar("Modo NEXTENDO: prender plugins de Nextendo?")) aviso = cambiar_modo(true);
+        hit(24, y, W - 48, 42, HK_ROW, s);
     }
+    dibujar_footer("A / toque: elegir mod del slot     Y: dejar original     B: volver");
 }
 
-static void progreso(size_t i, size_t n) {
-    printf("\x1b[10;3H" ORO "Leyendo mods de la SD... %zu / %zu   " RST, i, n);
-    consoleUpdate(NULL);
+static void pant_slot() {
+    g_cands.clear();
+    for (size_t i = 0; i < mods.size(); i++)
+        if (mods[i].slots.count({g_pj_actual, g_slot_actual})) g_cands.push_back((int)i);
+    int total = (int)g_cands.size() + 1;
+    asegurar_visible(total);
+    char t[80]; snprintf(t, sizeof t, "%s  C%02d  -  elige un mod", nombre_pj(g_pj_actual).c_str(), g_slot_actual);
+    texto(f_med, t, 30, Y_LISTA - 2, C_ORO, 0);
+    int fv = filas_visibles() - 1, base = Y_LISTA + 36;
+    for (int i = 0; i < fv && g_scroll + i < total; i++) {
+        int idx = g_scroll + i; bool sel = idx == g_sel;
+        int y = base + i * FILA;
+        box(24, y, W - 48, FILA - 2, sel ? C_SELF : (idx % 2 ? C_PAR : C_PANEL));
+        if (sel) { SDL_SetRenderDrawColor(ren, C_ORO.r, C_ORO.g, C_ORO.b, 255);
+                   SDL_Rect b{24, y, 4, FILA - 2}; SDL_RenderFillRect(ren, &b); }
+        if (idx == 0) texto(f_med, "(original del juego)", 40, y + 9, sel ? C_TXT : C_SUAVE, 0);
+        else {
+            int mi = g_cands[idx - 1];
+            bool on = marcados.count(mi);
+            texto(f_med, on ? "[x]" : "[ ]", 40, y + 9, on ? C_VERDE : C_SUAVE, 0);
+            texto(f_med, recorta(f_med, mods[mi].nombre, W - 220), 90, y + 9, sel ? C_TXT : (on ? C_VERDE : C_TXT), 0);
+            texto(f_sml, recorta(f_sml, slots_txt(mods[mi], g_pj_actual), 160), W - 60, y + 11, C_SUAVE, 2);
+        }
+        hit(24, y, W - 48, FILA - 2, HK_ROW, idx);
+    }
+    scrollbar(total);
+    dibujar_footer("A / toque: poner este     B: volver     (si ocupa varios slots, se asigna en todos)");
 }
 
+// ------------------------------------------------------------------ acciones
 static bool guardar_ui() {
     bool ok = guardar();
-    aviso = ok ? "Guardado '" + ws_editando + "' (" + std::to_string(marcados.size()) + " mods activos)."
-               : "ERROR: no pude guardar el perfil.";
+    avisar(ok ? "Guardado '" + ws_editando + "' (" + std::to_string(marcados.size()) + " mods)."
+             : "ERROR: no pude guardar el perfil.");
     return ok;
 }
-
-int main(int argc, char* argv[]) {
-    consoleInit(NULL);
-    padConfigureInput(1, HidNpadStyleSet_NpadStandard);
-    padInitializeDefault(&pad);
-
-    printf(CLR);
-    cargar_usuarios();
-    if (usuarios.empty()) {
-        mensaje("No encontre la configuracion de ARCropolis en la SD.\n Abre Smash una vez con mods para que se cree.");
-        consoleExit(NULL);
-        return 0;
-    }
-    cargar_mods(progreso);
-    cargar_usuario(0);
-    { // arrancar en el usuario Mario (Nextendo) si existe
-        for (size_t i = 0; i < usuarios.size(); i++)
-            if (usuarios[i].carpeta.find("1152921504611340241") != string::npos) { cargar_usuario((int)i); break; }
-    }
-    if (!revisar_plugins().empty()) aviso = "OJO: hay archivos raros en plugins (opcion 5) que pueden botar el juego.";
-
-    int sel = 0;
-    const char* items[] = {"Personajes (elegir mod por slot)", "Todos los mods (prender / apagar)",
-                           "Cambiar perfil de mods", "Guardar cambios", "Plugins y modo Nintendo / Nextendo",
-                           "Guardar y abrir Smash", "Salir"};
-    const int N = 7;
-    while (appletMainLoop()) {
-        cabecera("Menu principal");
-        printf("\n");
-        for (int i = 0; i < N; i++)
-            printf("%s   %d. %-40s" RST "\n\n", i == sel ? "\x1b[7m" : "", i + 1, items[i]);
-        printf("\n" GRIS "   L / R : cambiar de usuario de la Switch (Link / Mario)\n"
-               "   Ojo: los cambios se aplican la proxima vez que abras Smash." RST "\n");
-        pie("A elegir   L/R usuario   + salir");
-        consoleUpdate(NULL);
-        u64 k = leer_botones();
-        if (k & HidNpadButton_AnyUp) sel = (sel + N - 1) % N;
-        if (k & HidNpadButton_AnyDown) sel = (sel + 1) % N;
-        if ((k & (HidNpadButton_L | HidNpadButton_R)) && usuarios.size() > 1) {
-            if (cambios && !confirmar("Tienes cambios sin guardar. Descartarlos y cambiar de usuario?")) continue;
-            int nu = (u_sel + ((k & HidNpadButton_R) ? 1 : (int)usuarios.size() - 1)) % (int)usuarios.size();
-            cargar_usuario(nu);
-            aviso = "Usuario: " + usuarios[u_sel].nombre;
+static void elegir_mod_slot(int idx) {
+    for (int c : g_cands) marcados.erase(c);
+    if (idx > 0) {
+        int m = g_cands[idx - 1];
+        for (auto& s : mods[m].slots) {
+            if (s.first != g_pj_actual) continue;
+            for (size_t i = 0; i < mods.size(); i++)
+                if ((int)i != m && mods[i].slots.count(s)) marcados.erase((int)i);
         }
-        bool salir = (k & HidNpadButton_Plus);
-        if (k & HidNpadButton_A) {
-            aviso.clear();
-            switch (sel) {
-                case 0: pantalla_personajes(); break;
-                case 1: pantalla_todos(); break;
-                case 2: pantalla_perfiles(); break;
-                case 3: guardar_ui(); break;
-                case 4: pantalla_plugins(); break;
-                case 5:
-                    if (cambios && !guardar_ui()) break;
-                    if (ws_activo != ws_editando &&
-                        confirmar("Smash carga '" + ws_activo + "', no '" + ws_editando + "'. Hacer que cargue '" +
-                                  ws_editando + "'?"))
-                        activar_ws(ws_editando);
-                    {
-                        Result rc = appletRequestLaunchApplication(ID_SMASH, NULL);
-                        if (R_FAILED(rc))
-                            aviso = "Guardado. No puedo abrir Smash desde aqui (abre el homebrew con R + Smash para eso).";
-                        else { consoleExit(NULL); return 0; }
-                    }
-                    break;
-                case 6: salir = true; break;
-            }
+        marcados.insert(m);
+    }
+    cambios = true;
+    g_pant = P_CHAR; g_sel = g_slot_actual; g_scroll = 0;
+}
+static void entrar_tab(int i) { g_tab = i; g_sel = 0; g_scroll = 0; g_pant = (Pantalla)i; }
+
+static int lista_total() {
+    switch (g_pant) {
+        case P_PERSONAJES: return (int)g_pjs.size();
+        case P_MODS: recalcular_mods_lista(); return (int)g_lista_mods.size();
+        case P_PERFILES: return (int)workspaces.size();
+        case P_CHAR: return 8;
+        case P_SLOT: { int n = 0; for (auto& m : mods) if (m.slots.count({g_pj_actual, g_slot_actual})) n++; return n + 1; }
+        default: return 0;
+    }
+}
+
+static void activar_fila(int idx) {
+    if (g_pant == P_PERSONAJES) {
+        if (idx < (int)g_pjs.size()) { g_pj_actual = g_pjs[idx]; g_pant = P_CHAR; g_sel = 0; g_scroll = 0; }
+    } else if (g_pant == P_MODS) {
+        recalcular_mods_lista();
+        if (idx < (int)g_lista_mods.size()) {
+            int mi = g_lista_mods[idx];
+            if (marcados.count(mi)) marcados.erase(mi); else marcados.insert(mi);
+            cambios = true;
         }
-        if (salir) {
-            if (cambios) {
-                if (confirmar("Guardar los cambios antes de salir?")) guardar_ui();
+    } else if (g_pant == P_PERFILES) {
+        if (idx < (int)workspaces.size()) { cargar_ws(workspaces[idx].first); avisar("Editando '" + ws_editando + "'."); }
+    } else if (g_pant == P_CHAR) {
+        g_slot_actual = idx; g_pant = P_SLOT; g_sel = 0; g_scroll = 0;
+    } else if (g_pant == P_SLOT) {
+        elegir_mod_slot(idx);
+    }
+}
+
+static void accion_boton(int id) {
+    switch (id) {
+        case BTN_GUARDAR: guardar_ui(); break;
+        case BTN_SMASH:
+            if (cambios) guardar_ui();
+            if (ws_activo != ws_editando) { activar_ws(ws_editando); avisar("Smash cargara '" + ws_editando + "'."); }
+            { Result rc = appletRequestLaunchApplication(0x01006A800016E000ULL, NULL);
+              if (R_FAILED(rc)) avisar("Guardado. Abre Smash tu mismo (no puedo lanzarlo desde aqui)."); }
+            break;
+        case BTN_USER_PREV: case BTN_USER_NEXT:
+            if (usuarios.size() > 1) {
+                int nu = (u_sel + (id == BTN_USER_NEXT ? 1 : (int)usuarios.size() - 1)) % (int)usuarios.size();
+                cargar_usuario(nu); recalcular_pjs(); g_sel = 0; g_scroll = 0;
+                avisar("Usuario: " + usuarios[u_sel].nombre);
             }
             break;
-        }
+        case BTN_NINTENDO: avisar(cambiar_modo(false)); break;
+        case BTN_NEXTENDO: avisar(cambiar_modo(true)); break;
+        case BTN_SACAR: { int n = sacar_plugins(g_plug); avisar(std::to_string(n) + " archivo(s) a _REVISAR_Y_BORRAR."); } break;
     }
-    consoleExit(NULL);
+}
+
+static void render() {
+    g_hits.clear();
+    box(0, 0, W, H, C_FONDO);
+    dibujar_header();
+    dibujar_status();
+    dibujar_tabs();
+    if (g_pant != P_PLUGINS) panel_lista();
+    switch (g_pant) {
+        case P_PERSONAJES: pant_personajes(); break;
+        case P_MODS: pant_mods(); break;
+        case P_PERFILES: pant_perfiles(); break;
+        case P_PLUGINS: pant_plugins(); break;
+        case P_CHAR: pant_char(); break;
+        case P_SLOT: pant_slot(); break;
+    }
+    SDL_RenderPresent(ren);
+}
+
+int main(int, char**) {
+    romfsInit();
+    SDL_Init(SDL_INIT_VIDEO);
+    TTF_Init();
+    SDL_Window* win = SDL_CreateWindow("UMC", 0, 0, W, H, 0);
+    ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
+    SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "1");
+    f_big = TTF_OpenFont("romfs:/font_bold.ttf", 30);
+    f_med = TTF_OpenFont("romfs:/font_bold.ttf", 21);
+    f_sml = TTF_OpenFont("romfs:/font.ttf", 18);
+
+    padConfigureInput(1, HidNpadStyleSet_NpadStandard);
+    PadState pad; padInitializeDefault(&pad);
+    hidInitializeTouchScreen();
+
+    bool datos_ok = false;
+    cargar_usuarios();
+    if (!usuarios.empty()) {
+        cargar_mods(nullptr);
+        cargar_usuario(0);
+        for (size_t i = 0; i < usuarios.size(); i++)
+            if (usuarios[i].carpeta.find("1152921504611340241") != string::npos) { cargar_usuario((int)i); break; }
+        recalcular_pjs();
+        datos_ok = true;
+        if (!revisar_plugins().empty()) avisar("OJO: hay archivos raros en Plugins que pueden botar el juego.");
+    }
+
+    int tx0 = 0, ty0 = 0, scroll0 = 0; bool drag = false, touching = false;
+    static int rep = 0;
+
+    while (appletMainLoop()) {
+        padUpdate(&pad);
+        u64 kd = padGetButtonsDown(&pad);
+        u64 kh = padGetButtons(&pad);
+
+        if (!datos_ok) {
+            box(0, 0, W, H, C_FONDO); dibujar_header();
+            texto(f_med, "No encontre la configuracion de ARCropolis en la SD.", 40, 200, C_TXT, 0);
+            texto(f_med, "Abre Smash una vez con mods para que se cree, y vuelve a entrar.", 40, 244, C_SUAVE, 0);
+            texto(f_med, "+ para salir", 40, 300, C_ORO, 0);
+            SDL_RenderPresent(ren);
+            if (kd & HidNpadButton_Plus) break;
+            svcSleepThread(60000000ULL);
+            continue;
+        }
+
+        int total = lista_total();
+        u64 dirs = HidNpadButton_AnyUp | HidNpadButton_AnyDown;
+        u64 kdir = kd;
+        if (kh & dirs) { rep++; if (rep > 18 && rep % 3 == 0) kdir |= (kh & dirs); } else rep = 0;
+
+        if (kdir & HidNpadButton_AnyUp) { g_sel--; g_dirty = true; }
+        if (kdir & HidNpadButton_AnyDown) { g_sel++; g_dirty = true; }
+        if (total) { if (g_sel < 0) g_sel = total - 1; if (g_sel >= total) g_sel = 0; }
+        else g_sel = 0;
+
+        if (kd & HidNpadButton_AnyLeft) { if (g_pant <= P_PLUGINS && g_tab > 0) entrar_tab(g_tab - 1); g_dirty = true; }
+        if (kd & HidNpadButton_AnyRight) { if (g_pant <= P_PLUGINS && g_tab < NTABS - 1) entrar_tab(g_tab + 1); g_dirty = true; }
+        if (kd & HidNpadButton_A) { if (total) activar_fila(g_sel); g_dirty = true; }
+        if (kd & HidNpadButton_B) {
+            if (g_pant == P_SLOT) { g_pant = P_CHAR; g_sel = g_slot_actual; g_scroll = 0; }
+            else if (g_pant == P_CHAR) { g_pant = P_PERSONAJES; g_tab = 0; g_scroll = 0; }
+            g_dirty = true;
+        }
+        if (kd & HidNpadButton_X) { if (g_pant == P_MODS) { g_solo_activos = !g_solo_activos; g_sel = 0; g_scroll = 0; } g_dirty = true; }
+        if (kd & HidNpadButton_Y) {
+            if (g_pant == P_PERFILES && total) {
+                cargar_ws(workspaces[g_sel].first);
+                avisar(activar_ws(ws_editando) ? "Smash cargara '" + ws_editando + "'." : "No pude activar.");
+            } else if (g_pant == P_CHAR) {
+                for (size_t i = 0; i < mods.size(); i++)
+                    if (mods[i].slots.count({g_pj_actual, g_sel})) marcados.erase((int)i);
+                cambios = true;
+            }
+            g_dirty = true;
+        }
+        if ((kd & HidNpadButton_L) || (kd & HidNpadButton_R)) {
+            if (usuarios.size() > 1) accion_boton((kd & HidNpadButton_R) ? BTN_USER_NEXT : BTN_USER_PREV);
+            g_dirty = true;
+        }
+        if (kd & HidNpadButton_Plus) { if (cambios) guardar_ui(); break; }
+
+        // touch
+        HidTouchScreenState ts;
+        if (hidGetTouchScreenStates(&ts, 1) && ts.count > 0) {
+            int cx = ts.touches[0].x, cy = ts.touches[0].y;
+            if (!touching) { touching = true; tx0 = cx; ty0 = cy; drag = false; scroll0 = g_scroll; }
+            else if (abs(cy - ty0) > 12) {
+                drag = true;
+                int fv = filas_visibles();
+                g_scroll = scroll0 + (ty0 - cy) / FILA;
+                if (g_scroll < 0) g_scroll = 0;
+                if (g_scroll > std::max(0, total - fv)) g_scroll = std::max(0, total - fv);
+                g_dirty = true;
+            }
+        } else if (touching) {
+            touching = false;
+            if (!drag) {
+                int tb = hit_en(tx0, ty0, HK_TAB), bt = hit_en(tx0, ty0, HK_BTN), rw = hit_en(tx0, ty0, HK_ROW);
+                if (tb >= 0 && g_pant <= P_PLUGINS) entrar_tab(tb);
+                else if (bt >= 0) accion_boton(bt);
+                else if (rw >= 0) { g_sel = rw; activar_fila(rw); }
+                g_dirty = true;
+            }
+        }
+
+        asegurar_visible(lista_total());
+        if (g_dirty) { render(); g_dirty = false; }
+        else svcSleepThread(16000000ULL);
+    }
+
+    SDL_DestroyRenderer(ren);
+    SDL_DestroyWindow(win);
+    TTF_Quit();
+    SDL_Quit();
+    romfsExit();
     return 0;
 }

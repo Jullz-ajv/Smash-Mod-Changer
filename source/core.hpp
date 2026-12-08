@@ -1,0 +1,454 @@
+#pragma once
+// Logica de datos del Ultimate Mod Changer (sin interfaz). Reusada por la GUI SDL2.
+// Ultimate Mod Changer para Switch (by Jullz)
+// Port homebrew (.nro) del gestor de PC. Edita los perfiles de mods de ARCropolis directo en la consola.
+//
+// Reglas (iguales al programa del PC):
+//  - Nunca borra nada: lo que sobra se mueve a sdmc:/ultimate/_REVISAR_Y_BORRAR
+//  - Antes de escribir un perfil deja respaldo en _respaldos_gestor (compatible con el PC)
+
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <cstdint>
+#include <cctype>
+#include <strings.h>
+#include <ctime>
+#include <string>
+#include <vector>
+#include <map>
+#include <set>
+#include <algorithm>
+#include <dirent.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#ifdef MOCK
+#include "mock_switch.h"
+#else
+#include <switch.h>
+#endif
+
+#include "nombres.h"
+
+#ifndef ROOT
+#define ROOT "sdmc:/"
+#endif
+
+using std::string;
+using std::vector;
+
+static const string RUTA_MODS = string(ROOT) + "ultimate/mods";
+static const string RUTA_CONFIG = string(ROOT) + "ultimate/arcropolis/config";
+static const string RUTA_REVISAR = string(ROOT) + "ultimate/_REVISAR_Y_BORRAR";
+static const string RUTA_SKYLINE = string(ROOT) + "atmosphere/contents/01006A800016E000/romfs/skyline";
+static const u64 ID_SMASH = 0x01006A800016E000ULL;
+
+static const char* PLUGINS_NEXTENDO[] = {"libssbu_online_deluxe.nro", "libssbu_pia_manager.nro", "libssbusync.nro",
+                                         "libnx_over.nro", "libimgui_smash.nro", "libarc_network.nro", nullptr};
+
+// ------------------------------------------------------------------ utilidades
+static u32 crc32_calc(const string& s) {
+    static u32 tabla[256];
+    static bool lista = false;
+    if (!lista) {
+        for (u32 i = 0; i < 256; i++) {
+            u32 c = i;
+            for (int k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320u ^ (c >> 1)) : (c >> 1);
+            tabla[i] = c;
+        }
+        lista = true;
+    }
+    u32 c = 0xFFFFFFFFu;
+    for (unsigned char ch : s) c = tabla[(c ^ ch) & 0xFF] ^ (c >> 8);
+    return c ^ 0xFFFFFFFFu;
+}
+
+// Hash40 que usa ARCropolis para guardar los mods activos de un perfil
+static u64 hash_mod(const string& carpeta) {
+    string ruta = "sd:/ultimate/mods/" + carpeta;
+    return ((u64)ruta.size() << 32) | (u64)crc32_calc(ruta);
+}
+
+static bool existe(const string& p) {
+    struct stat st;
+    return stat(p.c_str(), &st) == 0;
+}
+static bool es_dir(const string& p) {
+    struct stat st;
+    return stat(p.c_str(), &st) == 0 && S_ISDIR(st.st_mode);
+}
+static vector<string> listar(const string& d, bool solo_dirs) {
+    vector<string> out;
+    DIR* dir = opendir(d.c_str());
+    if (!dir) return out;
+    struct dirent* e;
+    while ((e = readdir(dir))) {
+        string n = e->d_name;
+        if (n == "." || n == "..") continue;
+        if (solo_dirs) {
+#ifdef DT_DIR
+            if (e->d_type == DT_DIR) { out.push_back(n); continue; }
+            if (e->d_type != DT_UNKNOWN) continue;
+#endif
+            if (!es_dir(d + "/" + n)) continue;
+        }
+        out.push_back(n);
+    }
+    closedir(dir);
+    std::sort(out.begin(), out.end(), [](const string& a, const string& b) {
+        return strcasecmp(a.c_str(), b.c_str()) < 0;
+    });
+    return out;
+}
+static string leer(const string& p) {
+    FILE* f = fopen(p.c_str(), "rb");
+    if (!f) return "";
+    string s;
+    char buf[4096];
+    size_t n;
+    while ((n = fread(buf, 1, sizeof buf, f)) > 0) s.append(buf, n);
+    fclose(f);
+    return s;
+}
+static bool escribir(const string& p, const string& s) {
+    FILE* f = fopen(p.c_str(), "wb");
+    if (!f) return false;
+    bool ok = fwrite(s.data(), 1, s.size(), f) == s.size();
+    fflush(f);
+    fclose(f);
+    return ok;
+}
+static bool copiar(const string& a, const string& b) {
+    if (!existe(a)) return false;
+    return escribir(b, leer(a));
+}
+static void mkdirs(const string& p) {
+    string acc;
+    for (size_t i = 0; i < p.size(); i++) {
+        acc += p[i];
+        if (p[i] == '/' && acc.size() > strlen(ROOT)) mkdir(acc.c_str(), 0777);
+    }
+    mkdir(p.c_str(), 0777);
+}
+static string ahora(const char* fmt) {
+    time_t t = time(nullptr);
+    struct tm* lt = localtime(&t);
+    char b[64];
+    strftime(b, sizeof b, fmt, lt);
+    return b;
+}
+static string minus(string s) {
+    for (auto& c : s) c = (char)tolower((unsigned char)c);
+    return s;
+}
+static string nombre_pj(const string& pj) {
+    for (int i = 0; NOMBRES_PJ[i][0]; i++)
+        if (pj == NOMBRES_PJ[i][0]) return NOMBRES_PJ[i][1];
+    return pj;
+}
+static string corta(const string& s, size_t n) {
+    if (s.size() <= n) return s;
+    return s.substr(0, n - 1) + "~";
+}
+
+// JSON mínimo: lista de números  [1,2,3]
+static vector<u64> json_numeros(const string& s) {
+    vector<u64> out;
+    u64 v = 0;
+    bool en = false;
+    for (char c : s) {
+        if (c >= '0' && c <= '9') {
+            v = v * 10 + (u64)(c - '0');
+            en = true;
+        } else if (en) {
+            out.push_back(v);
+            v = 0;
+            en = false;
+        }
+    }
+    if (en) out.push_back(v);
+    return out;
+}
+// JSON mínimo: objeto de strings  {"a":"b","c":"d"}  (mantiene el orden)
+static vector<std::pair<string, string>> json_pares(const string& s) {
+    vector<std::pair<string, string>> out;
+    vector<string> strs;
+    string cur;
+    bool en = false, esc = false;
+    for (char c : s) {
+        if (!en) {
+            if (c == '"') { en = true; cur.clear(); }
+            continue;
+        }
+        if (esc) { cur += c; esc = false; continue; }
+        if (c == '\\') { esc = true; continue; }
+        if (c == '"') { en = false; strs.push_back(cur); continue; }
+        cur += c;
+    }
+    for (size_t i = 0; i + 1 < strs.size(); i += 2) out.push_back({strs[i], strs[i + 1]});
+    return out;
+}
+
+// ------------------------------------------------------------------ datos
+struct Mod {
+    string nombre;
+    u64 hash = 0;
+    std::set<std::pair<string, int>> slots;  // (luchador, slot)
+    bool tiene_plugin = false;
+};
+
+struct Usuario {
+    string carpeta;  // ruta completa de la config
+    string nombre;
+};
+
+static vector<Mod> mods;
+static std::map<u64, int> por_hash;
+static vector<Usuario> usuarios;
+static int u_sel = 0;
+static vector<std::pair<string, string>> workspaces;  // nombre -> archivo
+static string ws_activo, ws_editando;
+static std::set<int> marcados;
+static vector<u64> huerfanos;  // ids del perfil que no corresponden a ninguna carpeta (se conservan)
+static bool cambios = false;
+static string aviso;
+
+static void escanear_mod(Mod& m) {
+    string base = RUTA_MODS + "/" + m.nombre;
+    m.tiene_plugin = existe(base + "/plugin.nro");
+    string f = base + "/fighter";
+    if (es_dir(f)) {
+        // igual que el PC: cualquier carpeta cNN dentro de fighter/<luchador>/ (model, motion, ...)
+        for (auto& pj : listar(f, true)) {
+            vector<std::pair<string, int>> pila = {{f + "/" + pj, 0}};
+            while (!pila.empty()) {
+                auto [dir, prof] = pila.back();
+                pila.pop_back();
+                if (prof > 4) continue;
+                for (auto& c : listar(dir, true)) {
+                    string cl = minus(c);
+                    bool slot = (cl.size() == 3 || cl.size() == 4) && cl[0] == 'c' && isdigit((unsigned char)cl[1]) &&
+                                isdigit((unsigned char)cl[2]) && (cl.size() == 3 || isdigit((unsigned char)cl[3]));
+                    if (slot) m.slots.insert({minus(pj), atoi(cl.c_str() + 1)});
+                    else pila.push_back({dir + "/" + c, prof + 1});
+                }
+            }
+        }
+    }
+    // íconos de selección: ui/replace(_patch)/chara/chara_N/chara_N_<pj>_NN.bntx
+    for (const char* sub : {"/ui/replace/chara", "/ui/replace_patch/chara"}) {
+        string ch = base + sub;
+        if (!es_dir(ch)) continue;
+        for (auto& d : listar(ch, true)) {
+            for (auto& a : listar(ch + "/" + d, false)) {
+                string l = minus(a);
+                size_t p = l.rfind(".bntx");
+                if (p == string::npos || p < 4) continue;
+                size_t us = l.rfind('_', p - 1);
+                size_t us2 = (us == string::npos || us == 0) ? string::npos : l.rfind('_', us - 1);
+                if (us == string::npos || us2 == string::npos) continue;
+                string pj = l.substr(us2 + 1, us - us2 - 1);
+                string num = l.substr(us + 1, p - us - 1);
+                if (pj.empty() || num.empty() || !isdigit((unsigned char)num[0])) continue;
+                if (nombre_pj(pj) == pj) continue;  // solo luchadores conocidos (evita eflame_first, climber, ...)
+                m.slots.insert({pj, atoi(num.c_str())});
+            }
+        }
+    }
+}
+
+static void cargar_mods(void (*progreso)(size_t, size_t)) {
+    mods.clear();
+    por_hash.clear();
+    vector<string> ns;
+    for (auto& n : listar(RUTA_MODS, true))
+        if (!n.empty() && n[0] != '.') ns.push_back(n);
+    for (size_t i = 0; i < ns.size(); i++) {
+        Mod m;
+        m.nombre = ns[i];
+        m.hash = hash_mod(ns[i]);
+        escanear_mod(m);
+        por_hash[m.hash] = (int)mods.size();
+        mods.push_back(m);
+        if (progreso && (i % 8 == 0 || i + 1 == ns.size())) progreso(i + 1, ns.size());
+    }
+}
+
+static string nombre_usuario(const string& id) {
+    if (id == "1154384528486163014") return "Perfil Link (Nintendo)";
+    if (id == "1152921504611340241") return "Perfil Mario (Nextendo/offline)";
+    return "Usuario ..." + id.substr(id.size() > 5 ? id.size() - 5 : 0);
+}
+
+static void cargar_usuarios() {
+    usuarios.clear();
+    for (auto& u : listar(RUTA_CONFIG, true)) {
+        for (auto& p : listar(RUTA_CONFIG + "/" + u, true)) {
+            string rp = RUTA_CONFIG + "/" + u + "/" + p;
+            if (existe(rp + "/workspace_list") || existe(rp + "/presets")) usuarios.push_back({rp, nombre_usuario(u)});
+        }
+    }
+}
+
+static string archivo_ws(const string& nombre) {
+    for (auto& w : workspaces)
+        if (w.first == nombre) return w.second;
+    return nombre == "Default" ? "presets" : nombre;
+}
+
+static void cargar_ws(const string& nombre) {
+    ws_editando = nombre;
+    marcados.clear();
+    huerfanos.clear();
+    string rp = usuarios[u_sel].carpeta;
+    for (u64 id : json_numeros(leer(rp + "/" + archivo_ws(nombre)))) {
+        auto it = por_hash.find(id);
+        if (it != por_hash.end()) marcados.insert(it->second);
+        else huerfanos.push_back(id);
+    }
+    cambios = false;
+}
+
+static void cargar_usuario(int i) {
+    u_sel = i;
+    string rp = usuarios[i].carpeta;
+    workspaces = json_pares(leer(rp + "/workspace_list"));
+    if (workspaces.empty()) workspaces.push_back({"Default", "presets"});
+    ws_activo = leer(rp + "/workspace");
+    while (!ws_activo.empty() && (ws_activo.back() == '\n' || ws_activo.back() == '\r' || ws_activo.back() == ' '))
+        ws_activo.pop_back();
+    if (ws_activo.empty()) ws_activo = "Default";
+    bool hay = false;
+    for (auto& w : workspaces)
+        if (w.first == ws_activo) hay = true;
+    cargar_ws(hay ? ws_activo : workspaces[0].first);
+}
+
+static void respaldar(const string& carpeta, const string& archivo) {
+    string src = carpeta + "/" + archivo;
+    if (!existe(src)) return;
+    string d = carpeta + "/_respaldos_gestor";
+    mkdirs(d);
+    copiar(src, d + "/" + archivo + "__" + ahora("%Y%m%d_%H%M%S"));
+}
+
+static bool guardar() {
+    string rp = usuarios[u_sel].carpeta;
+    string arch = archivo_ws(ws_editando);
+    respaldar(rp, arch);
+    string s = "[";
+    bool primero = true;
+    vector<int> ord(marcados.begin(), marcados.end());
+    std::sort(ord.begin(), ord.end(), [](int a, int b) { return strcasecmp(mods[a].nombre.c_str(), mods[b].nombre.c_str()) < 0; });
+    for (int i : ord) {
+        if (!primero) s += ",";
+        s += std::to_string(mods[i].hash);
+        primero = false;
+    }
+    for (u64 h : huerfanos) {
+        if (!primero) s += ",";
+        s += std::to_string(h);
+        primero = false;
+    }
+    s += "]";
+    bool ok = escribir(rp + "/" + arch, s);
+    // verificar releyendo
+    if (ok) ok = json_numeros(leer(rp + "/" + arch)).size() == marcados.size() + huerfanos.size();
+    if (ok) cambios = false;
+    return ok;
+}
+
+static bool activar_ws(const string& nombre) {
+    string rp = usuarios[u_sel].carpeta;
+    respaldar(rp, "workspace");
+    if (!escribir(rp + "/workspace", nombre)) return false;
+    ws_activo = nombre;
+    return true;
+}
+
+// ocupación (luchador, slot) -> mods activos
+static std::map<std::pair<string, int>, vector<int>> ocupacion() {
+    std::map<std::pair<string, int>, vector<int>> occ;
+    for (int i : marcados)
+        for (auto& s : mods[i].slots) occ[s].push_back(i);
+    return occ;
+}
+static bool en_choque(int i) {
+    if (!marcados.count(i)) return false;
+    auto occ = ocupacion();
+    for (auto& s : mods[i].slots)
+        if (occ[s].size() > 1) return true;
+    return false;
+}
+
+// ------------------------------------------------------------------ plugins
+static string modo_actual() {
+    int on = 0, n = 0;
+    for (int i = 0; PLUGINS_NEXTENDO[i]; i++, n++)
+        if (existe(RUTA_SKYLINE + "/plugins/" + PLUGINS_NEXTENDO[i])) on++;
+    if (on == 0) return "NINTENDO";
+    if (on == n) return "NEXTENDO";
+    return "MEZCLADO (" + std::to_string(on) + "/" + std::to_string(n) + ")";
+}
+
+static string cambiar_modo(bool nextendo) {
+    string on = RUTA_SKYLINE + "/plugins", off = RUTA_SKYLINE + "/OFF_plugins";
+    mkdirs(off);
+    int movidos = 0, faltan = 0;
+    for (int i = 0; PLUGINS_NEXTENDO[i]; i++) {
+        string a = on + "/" + PLUGINS_NEXTENDO[i], b = off + "/" + PLUGINS_NEXTENDO[i];
+        if (nextendo) {
+            if (!existe(a) && existe(b)) { if (rename(b.c_str(), a.c_str()) == 0) movidos++; }
+            else if (!existe(a)) faltan++;
+        } else {
+            if (existe(a)) {
+                if (existe(b)) { string bb = b + "_" + ahora("%H%M%S"); rename(b.c_str(), bb.c_str()); }
+                if (rename(a.c_str(), b.c_str()) == 0) movidos++;
+            }
+        }
+    }
+    string r = string(nextendo ? "Modo NEXTENDO" : "Modo NINTENDO") + ": " + std::to_string(movidos) + " plugin(s) movidos";
+    if (faltan) r += ", " + std::to_string(faltan) + " no encontrados";
+    return r + ". Reinicia Smash para aplicar.";
+}
+
+struct Problema { string archivo, motivo; };
+
+static vector<Problema> revisar_plugins() {
+    vector<Problema> out;
+    string d = RUTA_SKYLINE + "/plugins";
+    vector<string> arcs;
+    for (auto& f : listar(d, false)) {
+        string l = minus(f);
+        if (es_dir(d + "/" + f)) { out.push_back({f, "es una carpeta"}); continue; }
+        bool nro = l.size() > 4 && l.compare(l.size() - 4, 4, ".nro") == 0;
+        if (!nro) {
+            out.push_back({f, l.find("arcropolis") != string::npos ? "respaldo de ARCropolis: queda DOBLE -> crash"
+                                                                   : "no es .nro: Skyline igual lo intenta cargar"});
+            continue;
+        }
+        if (l.find("(1)") != string::npos || l.find("copy") != string::npos || l.find("copia") != string::npos) {
+            out.push_back({f, "parece una copia duplicada"});
+            continue;
+        }
+        if (l.find("arcropolis") != string::npos) arcs.push_back(f);
+    }
+    if (arcs.size() > 1)
+        for (auto& f : arcs)
+            if (minus(f) != "libarcropolis.nro") out.push_back({f, "segundo ARCropolis -> crash"});
+    return out;
+}
+
+static int sacar_plugins(const vector<Problema>& ps) {
+    string dst = RUTA_REVISAR + "/plugins sacados/" + ahora("%Y-%m-%d");
+    mkdirs(dst);
+    int n = 0;
+    for (auto& p : ps) {
+        string a = RUTA_SKYLINE + "/plugins/" + p.archivo, b = dst + "/" + p.archivo;
+        if (existe(b)) b += "_" + ahora("%H%M%S");
+        if (rename(a.c_str(), b.c_str()) == 0) n++;
+    }
+    return n;
+}
+

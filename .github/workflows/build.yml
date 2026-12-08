@@ -4,6 +4,7 @@ on:
   push:
     paths:
       - 'source/**'
+      - 'romfs/**'
       - 'Makefile'
       - 'icon.jpg'
       - '.github/workflows/build.yml'
@@ -22,8 +23,11 @@ jobs:
     container: devkitpro/devkita64:latest
     steps:
       - uses: actions/checkout@v4
-      - name: Preparar el Makefile
-        run: if [ ! -f Makefile ] && [ -f Makefile.txt ]; then cp Makefile.txt Makefile; fi
+      - name: Instalar SDL2 (portlibs)
+        run: |
+          dkp-pacman -Sy --noconfirm || pacman -Sy --noconfirm
+          dkp-pacman -S --noconfirm --needed switch-sdl2 switch-sdl2_ttf switch-sdl2_gfx switch-sdl2_image || \
+          pacman -S --noconfirm --needed switch-sdl2 switch-sdl2_ttf switch-sdl2_gfx switch-sdl2_image
       - name: Compilar
         run: make
       - uses: actions/upload-artifact@v4

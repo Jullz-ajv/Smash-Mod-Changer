@@ -19,6 +19,7 @@ BUILD		:=	build
 SOURCES		:=	source
 DATA		:=	data
 INCLUDES	:=	source
+ROMFS		:=	romfs
 ICON		:=	icon.jpg
 
 ARCH	:=	-march=armv8-a+crc+crypto -mtune=cortex-a57 -mtp=soft -fPIE
@@ -33,7 +34,7 @@ CXXFLAGS	:= $(CFLAGS) -fno-rtti -fno-exceptions -std=gnu++17
 ASFLAGS	:=	-g $(ARCH)
 LDFLAGS	=	-specs=$(DEVKITPRO)/libnx/switch.specs -g $(ARCH) -Wl,-Map,$(notdir $*.map)
 
-LIBS	:= -lnx
+LIBS	:= -lSDL2_ttf -lSDL2_gfx -lSDL2_image -lSDL2 -lfreetype -lharfbuzz -lfreetype -lpng -ljpeg -lwebp -lbz2 -lz -lEGL -lglapi -ldrm_nouveau -lGLESv2 -lnx -lm
 
 LIBDIRS	:= $(PORTLIBS) $(LIBNX)
 
@@ -72,6 +73,10 @@ export LIBPATHS	:=	$(foreach dir,$(LIBDIRS),-L$(dir)/lib)
 export APP_ICON := $(TOPDIR)/$(ICON)
 export NROFLAGS += --icon=$(APP_ICON)
 export NROFLAGS += --nacp=$(CURDIR)/$(TARGET).nacp
+
+ifneq ($(strip $(ROMFS)),)
+	export NROFLAGS += --romfsdir=$(CURDIR)/$(ROMFS)
+endif
 
 .PHONY: $(BUILD) clean all
 
