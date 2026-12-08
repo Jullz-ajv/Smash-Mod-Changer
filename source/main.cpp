@@ -339,6 +339,10 @@ static void recalcular_hud_lista() {
     g_lista_hud.clear();
     for (size_t i = 0; i < mods.size(); i++) {
         if (!mods[i].hud) continue;
+        // un mod que ocupa slots de personaje es un skin (aunque traiga ui/message
+        // para renombrar); uno con stages es de escenario; uno con efectos por
+        // personaje es de efectos: ninguno va en HUD (que es solo UI global).
+        if (!mods[i].slots.empty() || !mods[i].stages.empty() || !mods[i].efectos.empty()) continue;
         if (g_solo_activos && !marcados.count((int)i)) continue;
         if (!g_busca.empty() && minus(mods[i].nombre).find(g_busca) == string::npos) continue;
         g_lista_hud.push_back((int)i);
