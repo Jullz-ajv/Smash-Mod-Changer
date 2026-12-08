@@ -30,6 +30,7 @@ jobs:
           pyinstaller --onefile --windowed --name UltimateModChanger `
             --icon pc/logo.ico `
             --add-data "pc/logo.ico;." --add-data "pc/logo.png;." --add-data "pc/logo_blanco.png;." `
+            --add-data "pc/bebas.ttf;." `
             --add-data "pc/fondo.jpg;." `
             --add-data "pc/fondo_cab_84.png;." --add-data "pc/fondo_cab_105.png;." --add-data "pc/fondo_cab_126.png;." `
             --add-data "pc/fondo_cab_147.png;." --add-data "pc/fondo_cab_168.png;." `

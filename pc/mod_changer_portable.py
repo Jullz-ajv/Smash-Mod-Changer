@@ -108,22 +108,24 @@ ETIQUETA_CARPETA = {
 }
 
 
-# ---------------------------------------------------------------- tema visual
-C_FONDO = "#11131a"
-C_PANEL = "#1b1e2b"
-C_CAMPO = "#232737"
-C_BORDE = "#2a2f42"
-C_HOVER = "#2b3046"
-C_FILA_PAR = "#1f2231"
-C_SEL = "#b02a26"
-C_TEXTO = "#eef0f6"
-C_SUAVE = "#9aa0b5"
-C_ROJO = "#e0312b"
-C_ORO = "#f2b632"
+# ---------------------------------------------------------------- tema visual (estilo Smash)
+C_FONDO = "#120b0e"
+C_PANEL = "#1c171c"
+C_CAMPO = "#241c22"
+C_BORDE = "#3a333a"
+C_HOVER = "#2a2027"
+C_FILA_PAR = "#20191f"
+C_SEL = "#e0332b"
+C_TEXTO = "#f4f5f8"
+C_SUAVE = "#908a92"
+C_ROJO = "#e0332b"
+C_ORO = "#f7c34a"
 C_VERDE_FILA = "#1d3a2a"
 C_ROJO_FILA = "#4b1f24"
 C_AMARILLO_FILA = "#4a3f16"
+C_HEADER = "#9e201b"
 FUENTE = "Segoe UI"
+FUENTE_TITULO = "Bebas Neue"   # se registra en runtime; si falla, cae a Segoe UI
 TAM = 10
 
 
@@ -379,6 +381,20 @@ if getattr(sys, "frozen", False):
 else:
     AQUI = os.path.dirname(os.path.abspath(__file__))
     RES = AQUI
+
+
+def _registrar_fuente_titulo():
+    """Registra Bebas Neue (empaquetada) para el titulo/pestanas, estilo Smash. Si falla, se usa Segoe UI."""
+    try:
+        ruta = os.path.join(RES, "bebas.ttf")
+        if sys.platform.startswith("win") and os.path.exists(ruta):
+            import ctypes
+            ctypes.windll.gdi32.AddFontResourceExW(ctypes.c_wchar_p(ruta), 0x10, 0)  # FR_PRIVATE
+    except Exception:
+        pass
+
+
+_registrar_fuente_titulo()
 RUTA_VEREDICTOS = os.path.join(AQUI, "online_veredictos.json")
 VEREDICTOS = {}
 
@@ -842,6 +858,13 @@ def ultimo_uso_switch(carpeta):
 class Gestor(tk.Tk):
     def __init__(self):
         super().__init__()
+        global FUENTE_TITULO
+        try:
+            fams = set(tkfont.families(self))
+            if FUENTE_TITULO not in fams:
+                FUENTE_TITULO = "Segoe UI Semibold" if "Segoe UI Semibold" in fams else FUENTE
+        except Exception:
+            FUENTE_TITULO = FUENTE
         self.cfg = cargar_config()
         # Perfiles configurables por usuario (no hay nombres fijos)
         self.nombres_perfil = dict(self.cfg.get("perfiles", {}))
@@ -990,9 +1013,10 @@ class Gestor(tk.Tk):
                 ("Notebook.label", {"side": "top", "sticky": ""})]})]})])
         st.configure("TNotebook", background=C_FONDO, bordercolor=C_FONDO, lightcolor=C_FONDO,
                      darkcolor=C_FONDO, tabmargins=(0, self.px(4), 0, 0), padding=0)
+        fuente_tab = (FUENTE_TITULO, TAM + 5) if FUENTE_TITULO != FUENTE else negrita
         st.configure("TNotebook.Tab", background=C_FONDO, foreground=C_SUAVE,
-                     padding=(self.px(22), self.px(9)), font=negrita, bordercolor=C_FONDO,
-                     lightcolor=C_FONDO, darkcolor=C_FONDO)
+                     padding=(self.px(22), self.px(7) if FUENTE_TITULO != FUENTE else self.px(9)), font=fuente_tab,
+                     bordercolor=C_FONDO, lightcolor=C_FONDO, darkcolor=C_FONDO)
         st.map("TNotebook.Tab",
                background=[("selected", C_SEL), ("active", C_PANEL)],
                foreground=[("selected", "#ffffff"), ("active", C_TEXTO)],
@@ -1109,10 +1133,11 @@ class Gestor(tk.Tk):
         if self._logo_cab:
             cv.create_image(x, alto // 2, image=self._logo_cab, anchor="w")
             x += self._logo_cab.width() + 14
-        cv.create_text(x + 2, alto // 2 - 9 + 2, text="ULTIMATE MOD CHANGER", anchor="w",
-                       font=(FUENTE, 22, "bold italic"), fill="#000000")
-        tit = cv.create_text(x, alto // 2 - 9, text="ULTIMATE MOD CHANGER", anchor="w",
-                             font=(FUENTE, 22, "bold italic"), fill="#ffffff")
+        bebas = FUENTE_TITULO != FUENTE
+        tfont = (FUENTE_TITULO, 30) if bebas else (FUENTE, 22, "bold italic")
+        ty = alto // 2 - (16 if bebas else 9)
+        cv.create_text(x + 2, ty + 2, text="ULTIMATE MOD CHANGER", anchor="w", font=tfont, fill="#000000")
+        tit = cv.create_text(x, ty, text="ULTIMATE MOD CHANGER", anchor="w", font=tfont, fill="#ffffff")
         fin = cv.bbox(tit)[2]
         cv.create_text(fin + 12, alto // 2 - 3, text="by Jullz", anchor="w",
                        font=(FUENTE, 12, "bold italic"), fill=C_ORO)
