@@ -98,3 +98,30 @@ static const char* NOMBRES_PJ[][2] = {
     {"zelda", "Zelda"},
     {nullptr, nullptr}
 };
+
+// Stages: id interno (carpeta stage/<id>) -> nombre conocido
+static const char* NOMBRES_STAGE[][2] = {
+    {"battlefield", "Battlefield"},
+    {"battlefield_s", "Small Battlefield"},
+    {"battlefield_l", "Big Battlefield"},
+    {"end", "Final Destination"},
+    {"resultstage", "Pantalla de resultados"},
+    {"animal_village", "Smashville"},
+    {"animal_city", "Town and City"},
+    {"poke_stadium2", "Pokemon Stadium 2"},
+    {"kirby_fountain", "Fountain of Dreams"},
+    {"yoshi_story", "Yoshi's Story"},
+    {"yoshi_island", "Yoshi's Island (Brawl)"},
+    {"mario_castle64", "Peach's Castle 64"},
+    {"mariou", "Mushroom Kingdom U"},
+    {"trail_castle", "Hollow Bastion"},
+    {"dk_jungle", "Kongo Falls"},
+    {"mario_maker", "Super Mario Maker"},
+    {"fe_shadow", "Arena Ferox"},
+    {"wufu", "Wuhu Island"},
+    {"pirates", "Pirate Ship"},
+    {"duckhunt", "Duck Hunt"},
+    {"fzero_mutecity3ds", "Mute City SNES"},
+    {"nintendogs", "Living Room"},
+    {nullptr, nullptr}
+};

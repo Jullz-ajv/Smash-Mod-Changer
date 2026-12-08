@@ -36,20 +36,23 @@ static const Col C_REDGLOW = {0xff, 0x3a, 0x2e, 255};
 enum { L_ES = 0, L_EN = 1 };
 static int g_idioma = L_ES;
 enum TxtId {
-    S_BY, S_PROFILE, S_TAB1, S_TAB2, S_TAB3, S_TAB4, S_SAVE, S_OPEN,
+    S_BY, S_PROFILE, S_TAB1, S_TAB2, S_TAB3, S_TAB4, S_TAB5, S_TAB6, S_SAVE, S_OPEN,
     S_GAMEORIG, S_CLASH, S_PREVIEW, S_NOPREVIEW, S_ORIGSLOT, S_ALLSLOTS, S_ONLY, S_NOEFFECTS,
     S_FOOT_GRID, S_FOOT_CHAR, S_FOOT_SLOT, S_FOOT_EFFECTS, S_FOOT_PROFILES, S_PICKMOD, S_EFFTITLE,
     S_ONLINEMODE, S_CLEANPLUG, S_BADFILES, S_REMOVE, S_MODE_OFF, S_MODE_NEXT,
     S_NOCONFIG1, S_NOCONFIG2, S_QUIT, S_SHOWALL, S_ONLYACTIVE, S_FOOT_MODS,
-    S_LOADEDBY, S_EDITING, S_MODSWORD, S_FXCOUNT, S_CYANCLUE, S_COUNT
+    S_LOADEDBY, S_EDITING, S_MODSWORD, S_FXCOUNT, S_CYANCLUE,
+    S_FOOT_STAGES, S_FOOT_HUD, S_NOSTAGES, S_NOHUD, S_COUNT
 };
 static const char* STR[S_COUNT][2] = {
     /*BY*/        {"by Jullz", "by Jullz"},
     /*PROFILE*/   {"Perfil: ", "Profile: "},
     /*TAB1*/      {"PERSONAJES", "CHARACTERS"},
-    /*TAB2*/      {"TODOS LOS MODS", "ALL MODS"},
-    /*TAB3*/      {"PERFILES", "PROFILES"},
-    /*TAB4*/      {"PLUGINS", "PLUGINS"},
+    /*TAB2*/      {"STAGES", "STAGES"},
+    /*TAB3*/      {"HUD", "HUD"},
+    /*TAB4*/      {"TODOS LOS MODS", "ALL MODS"},
+    /*TAB5*/      {"PERFILES", "PROFILES"},
+    /*TAB6*/      {"PLUGINS", "PLUGINS"},
     /*SAVE*/      {"GUARDAR", "SAVE"},
     /*OPEN*/      {"ABRIR SMASH", "OPEN SMASH"},
     /*GAMEORIG*/  {"(original del juego)", "(game original)"},
@@ -89,6 +92,10 @@ static const char* STR[S_COUNT][2] = {
     /*MODSWORD*/  {"mods", "mods"},
     /*FXCOUNT*/   {"Efectos", "Effects"},
     /*CYANCLUE*/  {"(cian = slot especifico)", "(cyan = specific slot)"},
+    /*FOOT_STAGES*/{"A  prender/apagar      X  ", "A  toggle      X  "},
+    /*FOOT_HUD*/  {"A  prender/apagar      X  ", "A  toggle      X  "},
+    /*NOSTAGES*/  {"No tienes mods de stages instalados.", "No stage mods installed."},
+    /*NOHUD*/     {"No tienes mods de HUD instalados.", "No HUD mods installed."},
 };
 static const char* T(int id) { return STR[id][g_idioma]; }
 static string Ts(int id) { return string(T(id)); }
@@ -277,7 +284,7 @@ static int hit_en(int px, int py, int kind) {
 }
 
 // ------------------------------------------------------------------ estado UI
-enum Pantalla { P_PERSONAJES, P_MODS, P_PERFILES, P_PLUGINS, P_CHAR, P_SLOT, P_EFECTOS };
+enum Pantalla { P_PERSONAJES, P_STAGES, P_HUD, P_MODS, P_PERFILES, P_PLUGINS, P_CHAR, P_SLOT, P_EFECTOS };
 static int g_tab = 0;
 static Pantalla g_pant = P_PERSONAJES;
 static int g_sel = 0;
@@ -294,8 +301,8 @@ static vector<int> g_cands;
 static vector<Problema> g_plug;
 static vector<Plug2> g_plugs;   // todos los plugins (activos + desactivados)
 
-static const char* TABS[] = {"Personajes", "Todos los mods", "Perfiles", "Plugins"};
-static const int NTABS = 4;
+static const char* TABS[] = {"Personajes", "Stages", "HUD", "Todos los mods", "Perfiles", "Plugins"};
+static const int NTABS = 6;
 
 static void avisar(const string& s) { g_aviso = s; g_aviso_t = SDL_GetTicks(); g_dirty = true; }
 
@@ -316,6 +323,25 @@ static void recalcular_mods_lista() {
         if (g_solo_activos && !marcados.count((int)i)) continue;
         if (!g_busca.empty() && minus(mods[i].nombre).find(g_busca) == string::npos) continue;
         g_lista_mods.push_back((int)i);
+    }
+}
+static vector<int> g_lista_stages, g_lista_hud;
+static void recalcular_stages_lista() {
+    g_lista_stages.clear();
+    for (size_t i = 0; i < mods.size(); i++) {
+        if (mods[i].stages.empty()) continue;
+        if (g_solo_activos && !marcados.count((int)i)) continue;
+        if (!g_busca.empty() && minus(mods[i].nombre).find(g_busca) == string::npos) continue;
+        g_lista_stages.push_back((int)i);
+    }
+}
+static void recalcular_hud_lista() {
+    g_lista_hud.clear();
+    for (size_t i = 0; i < mods.size(); i++) {
+        if (!mods[i].hud) continue;
+        if (g_solo_activos && !marcados.count((int)i)) continue;
+        if (!g_busca.empty() && minus(mods[i].nombre).find(g_busca) == string::npos) continue;
+        g_lista_hud.push_back((int)i);
     }
 }
 
@@ -347,6 +373,36 @@ static string slots_txt(const Mod& m, const string& solo = "") {
             char b[8]; snprintf(b, sizeof b, "%sC%02d", i ? "," : "", p.second[i]); r += b;
         }
     }
+    return r;
+}
+
+// stages que reemplaza un mod, con nombre bonito
+static string stages_txt(const Mod& m) {
+    string r;
+    for (auto& id : m.stages) {
+        if (!r.empty()) r += ", ";
+        r += nombre_stage(id);
+    }
+    return r;
+}
+// categorias de HUD que toca un mod (texto corto segun idioma)
+static string hud_txt(const Mod& m) {
+    struct { unsigned f; const char* es; const char* en; } cats[] = {
+        {HUD_FUENTE,   "Fuente",   "Font"},
+        {HUD_OPENING,  "Opening",  "Opening"},
+        {HUD_TITULO,   "Inicio",   "Title"},
+        {HUD_MENUS,    "Menus",    "Menus"},
+        {HUD_CARGA,    "Carga",    "Loading"},
+        {HUD_PARTIDA,  "HUD pelea","Match HUD"},
+        {HUD_ANUNCIOS, "Anuncios", "Announcer"},
+        {HUD_EFECTOS,  "Efectos",  "Effects"},
+        {HUD_MENSAJES, "Textos",   "Text"},
+        {HUD_AJUSTE,   "Ajuste",   "Setting"},
+        {HUD_OTRO,     "UI varios","UI misc"},
+    };
+    string r;
+    for (auto& c : cats)
+        if (m.hud & c.f) { if (!r.empty()) r += ", "; r += (g_idioma == L_ES ? c.es : c.en); }
     return r;
 }
 
@@ -732,6 +788,36 @@ static void pant_mods() {
     dibujar_footer(pie);
 }
 
+// lista de toggles para Stages / HUD (misma mecanica que "Todos los mods")
+static void pant_toggle_lista(const vector<int>& lista, int modo, int footid, int vacioid) {
+    asegurar_visible((int)lista.size());
+    int fv = filas_visibles();
+    if (lista.empty() && g_busca.empty() && !g_solo_activos)
+        texto(f_med, T(vacioid), W / 2, Y_LISTA + 44, C_SUAVE, 1);
+    for (int i = 0; i < fv && g_scroll + i < (int)lista.size(); i++) {
+        int idx = g_scroll + i;
+        int mi = lista[idx];
+        bool sel = idx == g_sel, on = marcados.count(mi);
+        fila_fondo(i, idx, sel);
+        int y = Y_LISTA + i * FILA;
+        rborde(37, y + 9, 22, 22, 5, on ? C_VERDE : C_BORDE);
+        if (on) roundedBoxRGBA(ren, 41, y + 13, 54, y + 26, 3, C_VERDE.r, C_VERDE.g, C_VERDE.b, 255);
+        Col cn = sel ? C_TXT : (on ? C_VERDE : C_SUAVE);
+        texto(f_med, recorta(f_med, mods[mi].nombre, 700), 72, y + 9, cn, 0);
+        string sub = (modo == 0) ? stages_txt(mods[mi]) : hud_txt(mods[mi]);
+        texto(f_sml, recorta(f_sml, sub, 380), W - 60, y + 11, sel ? C_TXT : (modo == 0 ? C_CIAN : C_SUAVE), 2);
+        hit(18, y, W - 36, FILA - 2, HK_ROW, idx);
+    }
+    scrollbar((int)lista.size());
+    char info[48]; snprintf(info, sizeof info, "%zu", lista.size());
+    string pie = Ts(footid) + (g_solo_activos ? T(S_SHOWALL) : T(S_ONLYACTIVE)) + "      " + info +
+                 (g_idioma == L_ES ? "   R3 buscar" : "   R3 search");
+    if (!g_busca.empty()) pie += "  [" + g_busca + "]";
+    dibujar_footer(pie);
+}
+static void pant_stages() { recalcular_stages_lista(); pant_toggle_lista(g_lista_stages, 0, S_FOOT_STAGES, S_NOSTAGES); }
+static void pant_hud()    { recalcular_hud_lista();    pant_toggle_lista(g_lista_hud, 1, S_FOOT_HUD, S_NOHUD); }
+
 static void pant_perfiles() {
     asegurar_visible((int)workspaces.size());
     int fv = filas_visibles();
@@ -978,6 +1064,8 @@ static int lista_total() {
     switch (g_pant) {
         case P_PERSONAJES: rebuild_pjs_f(); return (int)g_pjs_f.size();
         case P_MODS: recalcular_mods_lista(); return (int)g_lista_mods.size();
+        case P_STAGES: recalcular_stages_lista(); return (int)g_lista_stages.size();
+        case P_HUD: recalcular_hud_lista(); return (int)g_lista_hud.size();
         case P_PERFILES: return (int)workspaces.size();
         case P_CHAR: return 9;   // 8 slots + fila de efectos
         case P_SLOT: { int n = 0; for (auto& m : mods) if (m.slots.count({g_pj_actual, g_slot_actual})) n++; return n + 1; }
@@ -994,6 +1082,14 @@ static void activar_fila(int idx) {
         recalcular_mods_lista();
         if (idx < (int)g_lista_mods.size()) {
             int mi = g_lista_mods[idx];
+            if (marcados.count(mi)) marcados.erase(mi); else marcados.insert(mi);
+            cambios = true;
+        }
+    } else if (g_pant == P_STAGES || g_pant == P_HUD) {
+        if (g_pant == P_STAGES) recalcular_stages_lista(); else recalcular_hud_lista();
+        const vector<int>& L = (g_pant == P_STAGES) ? g_lista_stages : g_lista_hud;
+        if (idx < (int)L.size()) {
+            int mi = L[idx];
             if (marcados.count(mi)) marcados.erase(mi); else marcados.insert(mi);
             cambios = true;
         }
@@ -1069,6 +1165,8 @@ static void render() {
     if (g_pant != P_PLUGINS && g_pant != P_PERSONAJES) panel_lista();
     switch (g_pant) {
         case P_PERSONAJES: pant_personajes(); break;
+        case P_STAGES: pant_stages(); break;
+        case P_HUD: pant_hud(); break;
         case P_MODS: pant_mods(); break;
         case P_PERFILES: pant_perfiles(); break;
         case P_PLUGINS: pant_plugins(); break;
@@ -1166,14 +1264,14 @@ int main(int, char**) {
         if (kd & HidNpadButton_ZR) { if (g_pant <= P_PLUGINS && g_tab < NTABS - 1) entrar_tab(g_tab + 1); g_dirty = true; }
         if (kd & HidNpadButton_A) { if (total) activar_fila(g_sel); g_dirty = true; }
         if (kd & HidNpadButton_B) {
-            if (!g_busca.empty() && (g_pant == P_PERSONAJES || g_pant == P_MODS)) { g_busca.clear(); g_sel = 0; g_scroll = 0; }
+            if (!g_busca.empty() && (g_pant == P_PERSONAJES || g_pant == P_MODS || g_pant == P_STAGES || g_pant == P_HUD)) { g_busca.clear(); g_sel = 0; g_scroll = 0; }
             else if (g_pant == P_SLOT) { g_pant = P_CHAR; g_sel = g_slot_actual; g_scroll = 0; }
             else if (g_pant == P_CHAR) { g_pant = P_PERSONAJES; g_tab = 0; g_sel = g_pj_idx; g_scroll = 0; }
             else if (g_pant == P_EFECTOS) { g_pant = P_CHAR; g_sel = 8; g_scroll = 0; }
             g_dirty = true;
         }
         if (kd & HidNpadButton_X) {
-            if (g_pant == P_MODS) { g_solo_activos = !g_solo_activos; g_sel = 0; g_scroll = 0; }
+            if (g_pant == P_MODS || g_pant == P_STAGES || g_pant == P_HUD) { g_solo_activos = !g_solo_activos; g_sel = 0; g_scroll = 0; }
             else if (g_pant == P_PERSONAJES) { g_filtro = (g_filtro + 1) % 4; g_sel = 0; g_scroll = 0; }
             else if (g_pant == P_PLUGINS) {   // dock: cambiar modo online sin tocar
                 bool next = modo_actual().find("NEXTENDO") == string::npos;
@@ -1219,7 +1317,7 @@ int main(int, char**) {
             g_dirty = true;
         }
         if (kd & HidNpadButton_StickR) {   // buscar por nombre (grilla o lista de mods)
-            if (g_pant == P_PERSONAJES || g_pant == P_MODS) {
+            if (g_pant == P_PERSONAJES || g_pant == P_MODS || g_pant == P_STAGES || g_pant == P_HUD) {
                 g_busca = minus(pedir_texto(g_idioma == L_ES ? "Buscar por nombre" : "Search by name", g_busca));
                 g_sel = 0; g_scroll = 0;
             }

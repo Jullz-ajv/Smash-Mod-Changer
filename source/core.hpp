@@ -147,6 +147,11 @@ static string nombre_pj(const string& pj) {
         if (pj == NOMBRES_PJ[i][0]) return NOMBRES_PJ[i][1];
     return pj;
 }
+static string nombre_stage(const string& id) {
+    for (int i = 0; NOMBRES_STAGE[i][0]; i++)
+        if (id == NOMBRES_STAGE[i][0]) return NOMBRES_STAGE[i][1];
+    return id;
+}
 static string corta(const string& s, size_t n) {
     if (s.size() <= n) return s;
     return s.substr(0, n - 1) + "~";
@@ -191,6 +196,21 @@ static vector<std::pair<string, string>> json_pares(const string& s) {
 }
 
 // ------------------------------------------------------------------ datos
+// categorias de HUD (bitmask en Mod::hud)
+enum {
+    HUD_FUENTE   = 1 << 0,   // prebuilt;/ui/font  (la letra del juego)
+    HUD_OPENING  = 1 << 1,   // stream;/movie      (video de intro/opening)
+    HUD_TITULO   = 1 << 2,   // ui/layout/menu/title (pantalla de inicio / press to start)
+    HUD_MENUS    = 1 << 3,   // ui/layout/menu/... (CSS, online, eShop, rule select...)
+    HUD_CARGA    = 1 << 4,   // ui/layout/system/... (pantallas de carga, fade)
+    HUD_PARTIDA  = 1 << 5,   // ui/layout/info/... (HUD de la pelea: GAME!, daño, stocks)
+    HUD_ANUNCIOS = 1 << 6,   // sound/bank/narration (voz del narrador: GAME!, K.O.)
+    HUD_EFECTOS  = 1 << 7,   // effect/system (efectos de sistema: K.O. screen, etc.)
+    HUD_MENSAJES = 1 << 8,   // ui/message (textos de menus)
+    HUD_AJUSTE   = 1 << 9,   // flags/*.flag (ajustes tipo album selector)
+    HUD_OTRO     = 1 << 10,  // ui/ no clasificado
+};
+
 struct Mod {
     string nombre;
     u64 hash = 0;
@@ -198,6 +218,8 @@ struct Mod {
     // efectos por luchador -> slots que afecta. -1 = global (todos los slots)
     std::map<string, std::set<int>> efectos;
     bool tiene_plugin = false;
+    std::set<string> stages;   // ids de stage que reemplaza (stage/<id>)
+    unsigned hud = 0;          // bitmask de categorias HUD_*
 };
 
 struct Usuario {
@@ -279,6 +301,30 @@ static void escanear_mod(Mod& m) {
             }
         }
     }
+    // --- STAGES: carpetas dentro de stage/<id>
+    if (es_dir(base + "/stage"))
+        for (auto& id : listar(base + "/stage", true)) m.stages.insert(minus(id));
+    // --- HUD / UI: todo lo que no es skin de personaje (fuente, opening, menus, etc.)
+    if (es_dir(base + "/prebuilt;/ui/font") || es_dir(base + "/ui/font")) m.hud |= HUD_FUENTE;
+    if (es_dir(base + "/stream;/movie") || es_dir(base + "/movie"))        m.hud |= HUD_OPENING;
+    string lay = base + "/ui/layout";
+    if (es_dir(lay)) {
+        if (es_dir(lay + "/menu")) {
+            bool title = es_dir(lay + "/menu/title");
+            bool otros = false;
+            for (auto& s : listar(lay + "/menu", true)) if (minus(s) != "title") { otros = true; break; }
+            if (title) m.hud |= HUD_TITULO;
+            if (otros || !title) m.hud |= HUD_MENUS;
+        }
+        if (es_dir(lay + "/system")) m.hud |= HUD_CARGA;
+        if (es_dir(lay + "/info"))   m.hud |= HUD_PARTIDA;
+    }
+    if (es_dir(base + "/sound/bank/narration")) m.hud |= HUD_ANUNCIOS;
+    if (es_dir(base + "/effect/system"))        m.hud |= HUD_EFECTOS;
+    if (es_dir(base + "/ui/message"))           m.hud |= HUD_MENSAJES;
+    if (es_dir(base + "/flags"))                m.hud |= HUD_AJUSTE;
+    // ui/ presente, sin clasificar, sin skins y sin stage -> UI varios
+    if (!m.hud && m.slots.empty() && m.stages.empty() && es_dir(base + "/ui")) m.hud |= HUD_OTRO;
 }
 
 static void cargar_mods(void (*progreso)(size_t, size_t)) {
