@@ -220,6 +220,7 @@ struct Mod {
     bool tiene_plugin = false;
     std::set<string> stages;   // ids de stage que reemplaza (stage/<id>)
     unsigned hud = 0;          // bitmask de categorias HUD_*
+    string preview;            // nombre del archivo de preview en la raiz del mod ("" si no tiene)
 };
 
 struct Usuario {
@@ -325,6 +326,9 @@ static void escanear_mod(Mod& m) {
     if (es_dir(base + "/flags"))                m.hud |= HUD_AJUSTE;
     // ui/ presente, sin clasificar, sin skins y sin stage -> UI varios
     if (!m.hud && m.slots.empty() && m.stages.empty() && es_dir(base + "/ui")) m.hud |= HUD_OTRO;
+    // imagen de preview en la raiz del mod (la que trae el mod de GameBanana)
+    for (const char* ext : {".webp", ".png", ".jpg", ".jpeg", ".gif"})
+        if (existe(base + "/preview" + ext)) { m.preview = string("preview") + ext; break; }
 }
 
 static void cargar_mods(void (*progreso)(size_t, size_t)) {

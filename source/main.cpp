@@ -633,6 +633,30 @@ static SDL_Texture* retrato_de(const string& pj) {
     return t;
 }
 
+// miniatura de preview de un mod (preview.webp/png/jpg en la raiz del mod)
+static std::map<int, SDL_Texture*> g_prevcache;
+static std::map<int, SDL_Point> g_prevsz;
+static SDL_Texture* preview_de(int mi, int* w, int* h) {
+    auto it = g_prevcache.find(mi);
+    if (it != g_prevcache.end()) { *w = g_prevsz[mi].x; *h = g_prevsz[mi].y; return it->second; }
+    if (g_prevcache.size() > 150) {   // tope de seguridad
+        for (auto& p : g_prevcache) if (p.second) SDL_DestroyTexture(p.second);
+        g_prevcache.clear(); g_prevsz.clear();
+    }
+    SDL_Texture* t = nullptr; int ww = 0, hh = 0;
+    if (!mods[mi].preview.empty()) {
+        string p = RUTA_MODS + "/" + mods[mi].nombre + "/" + mods[mi].preview;
+        if (existe(p)) t = cargar_img(p.c_str(), &ww, &hh);
+    }
+    g_prevcache[mi] = t; g_prevsz[mi] = {ww, hh};
+    *w = ww; *h = hh;
+    return t;
+}
+static void limpiar_previews() {   // los indices cambian al recargar mods -> invalidar cache
+    for (auto& p : g_prevcache) if (p.second) SDL_DestroyTexture(p.second);
+    g_prevcache.clear(); g_prevsz.clear();
+}
+
 // animacion del personaje SELECCIONADO (si hay un .gif en retratos/). Solo 1 a la vez.
 #if defined(SDL_IMAGE_VERSION_ATLEAST) && SDL_IMAGE_VERSION_ATLEAST(2, 6, 0)
   #define TIENE_ANIM 1
@@ -800,12 +824,26 @@ static void pant_toggle_lista(const vector<int>& lista, int modo, int footid, in
         bool sel = idx == g_sel, on = marcados.count(mi);
         fila_fondo(i, idx, sel);
         int y = Y_LISTA + i * FILA;
-        rborde(37, y + 9, 22, 22, 5, on ? C_VERDE : C_BORDE);
-        if (on) roundedBoxRGBA(ren, 41, y + 13, 54, y + 26, 3, C_VERDE.r, C_VERDE.g, C_VERDE.b, 255);
+        // checkbox
+        rborde(30, y + 9, 22, 22, 5, on ? C_VERDE : C_BORDE);
+        if (on) roundedBoxRGBA(ren, 34, y + 13, 47, y + 26, 3, C_VERDE.r, C_VERDE.g, C_VERDE.b, 255);
+        // miniatura del mod (preview.webp/png/jpg si el mod lo trae)
+        int bx = 60, by = y + 5, bw = 54, bh = FILA - 12;
+        box(bx, by, bw, bh, {0x0d, 0x08, 0x0a, 255});
+        int pw = 0, ph = 0; SDL_Texture* pt = preview_de(mi, &pw, &ph);
+        if (pt && pw > 0 && ph > 0) {
+            double s = std::min((double)bw / pw, (double)bh / ph);
+            int dw = (int)(pw * s), dh = (int)(ph * s);
+            SDL_Rect dst = {bx + (bw - dw) / 2, by + (bh - dh) / 2, dw, dh};
+            SDL_RenderCopy(ren, pt, nullptr, &dst);
+        } else {
+            texto(f_sml, "?", bx + bw / 2, by + 3, C_BORDE, 1);
+        }
+        rborde(bx, by, bw, bh, 4, sel ? C_ORO : C_BORDE);
         Col cn = sel ? C_TXT : (on ? C_VERDE : C_SUAVE);
-        texto(f_med, recorta(f_med, mods[mi].nombre, 700), 72, y + 9, cn, 0);
+        texto(f_med, recorta(f_med, mods[mi].nombre, 520), 126, y + 9, cn, 0);
         string sub = (modo == 0) ? stages_txt(mods[mi]) : hud_txt(mods[mi]);
-        texto(f_sml, recorta(f_sml, sub, 380), W - 60, y + 11, sel ? C_TXT : (modo == 0 ? C_CIAN : C_SUAVE), 2);
+        texto(f_sml, recorta(f_sml, sub, 330), W - 60, y + 11, sel ? C_TXT : (modo == 0 ? C_CIAN : C_SUAVE), 2);
         hit(18, y, W - 36, FILA - 2, HK_ROW, idx);
     }
     scrollbar((int)lista.size());
@@ -1041,6 +1079,7 @@ static void dejar_un_slot_ui() {
     string copia = crear_mod_un_slot(origen, g_slot_actual);
     if (copia.empty()) { avisar(g_idioma == L_ES ? "No pude crear la copia de 1 slot." : "Could not create the single-slot copy."); return; }
     cargar_mods(nullptr);
+    limpiar_previews();
     recalcular_pjs();
     marcados.clear();
     for (size_t i = 0; i < mods.size(); i++) if (activos_nom.count(mods[i].nombre)) marcados.insert((int)i);
