@@ -1,0 +1,44 @@
+name: Publicar release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Etiqueta del release (ej. v1.0.0)'
+        required: true
+        default: 'v1.0.0'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Datos de la version
+        id: v
+        run: echo "tag=${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag || github.ref_name }}" >> "$GITHUB_OUTPUT"
+      - name: Crear / actualizar release con los binarios
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ steps.v.outputs.tag }}"
+          cat > notas.md <<'NOTAS'
+          Smash Mod Changer.
+
+          - **Switch:** `UltimateModChanger.nro` -> copialo a `sd:/switch/UltimateModChanger/` y abrelo desde el menu de homebrew.
+          - **PC / Windows (portable):** `UltimateModChanger.exe` -> doble clic, no necesita instalar nada.
+
+          Ambos editan los perfiles de mods de ARCropolis. Nunca borran nada: lo que sobra va a `_REVISAR_Y_BORRAR`.
+          NOTAS
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/UltimateModChanger.nro dist/UltimateModChanger.exe --clobber
+            gh release edit "$TAG" --notes-file notas.md --title "Smash Mod Changer $TAG"
+          else
+            gh release create "$TAG" dist/UltimateModChanger.nro dist/UltimateModChanger.exe \
+              --title "Smash Mod Changer $TAG" --notes-file notas.md
+          fi
