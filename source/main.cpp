@@ -368,7 +368,7 @@ static void dibujar_header() {
     int tx = 18 + (g_logo ? lsz + 16 : 0);
     texto(f_big, "ULTIMATE MOD CHANGER", tx, 10, C_TXT, 0);
     int tw = ancho_texto(f_big, "ULTIMATE MOD CHANGER");
-    texto(f_sml, T(S_BY), tx + tw + 14, 36, {0xff, 0xd9, 0xc9, 255}, 0);   // al lado del titulo
+    texto(f_sml, Ts(S_BY) + "   v4.0.0", tx + tw + 14, 36, {0xff, 0xd9, 0xc9, 255}, 0);   // al lado del titulo
     // pildora de idioma ES / EN
     int py = 16, ph = 32, px = W - 24, pw = 50;
     { px -= pw; bool on = g_idioma == L_EN;

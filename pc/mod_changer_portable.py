@@ -127,6 +127,8 @@ C_HEADER = "#9e201b"
 FUENTE = "Segoe UI"
 FUENTE_TITULO = "Bebas Neue"   # se registra en runtime; si falla, cae a Segoe UI
 TAM = 10
+VERSION_APP = "4.0.0"
+REPO_API = "https://api.github.com/repos/Jullz-ajv/Ultimate-Mod-Changer/releases/latest"
 
 
 # ---------------------------------------------------------------- utilidades
@@ -273,7 +275,8 @@ def analizar_mod(base):
         partes = [] if rel_dir == "." else rel_dir.lower().split("/")
         for d in dirs:
             m = re.fullmatch(r'c(\d{2,3})', d.lower())
-            if m and partes[:1] == ["fighter"] and len(partes) >= 2:
+            # ignorar gorros de copia de Kirby (copy_*): es Kirby copiando a otro, no un skin de Kirby
+            if m and partes[:1] == ["fighter"] and len(partes) >= 2 and not any(s.startswith("copy_") for s in partes):
                 info["slots"].add(int(m.group(1)))
                 info["slot_fighter"].add((partes[1], int(m.group(1))))
         for a in sorted(archivos):
@@ -922,6 +925,7 @@ class Gestor(tk.Tk):
         self.protocol("WM_DELETE_WINDOW", self.cerrar)
         barra_oscura(self)
         self.after(100, self.cargar_sd)
+        self.after(2500, lambda: self.buscar_actualizacion(True))   # chequeo silencioso de updates
         if not self.cfg.get("configurado"):
             self.after(500, self.wizard_primera_vez)
 
@@ -1233,6 +1237,7 @@ class Gestor(tk.Tk):
         self.cb_sd.bind("<<ComboboxSelected>>", lambda e: self.elegir_sd(self.cb_sd.get()))
         ttk.Button(arriba, text="Buscar SD", command=self.cargar_sd).pack(side="left", padx=self.px(6))
         ttk.Button(arriba, text="⚙ Configuracion", command=self.abrir_config).pack(side="left", padx=self.px(2))
+        ttk.Button(arriba, text="⟳ Buscar actualización", command=lambda: self.buscar_actualizacion(False)).pack(side="right", padx=self.px(2))
         ttk.Label(arriba, text="Perfil de la Switch:").pack(side="left", padx=(16, 0))
         self.cb_perfil = ttk.Combobox(arriba, width=30, state="readonly")
         self.cb_perfil.pack(side="left", padx=4)
@@ -1899,6 +1904,84 @@ class Gestor(tk.Tk):
         ttk.Button(bot, text="Mas opciones...", command=lambda: guardar_y_cerrar(True)).pack(side="left")
         ttk.Button(bot, text="Listo", style="Oro.TButton", command=lambda: guardar_y_cerrar(False)).pack(side="right")
         win.grab_set()
+
+    def _ver_tuple(self, s):
+        n = [int(x) for x in re.findall(r'\d+', s or '')[:3]]
+        while len(n) < 3:
+            n.append(0)
+        return tuple(n)
+
+    def buscar_actualizacion(self, silencioso=True):
+        import threading
+        def tarea():
+            import urllib.request, json, ssl
+            try:
+                ctx = ssl.create_default_context()
+                req = urllib.request.Request(REPO_API, headers={"User-Agent": "UltimateModChanger"})
+                with urllib.request.urlopen(req, timeout=10, context=ctx) as r:
+                    d = json.load(r)
+                tag = (d.get("tag_name") or "").lstrip("vV")
+                url = None
+                for a in d.get("assets", []):
+                    if a.get("name", "").lower().endswith(".exe"):
+                        url = a.get("browser_download_url"); break
+                self.after(0, lambda: self._resultado_update(tag, url, silencioso))
+            except Exception as e:
+                if not silencioso:
+                    self.after(0, lambda: messagebox.showwarning("Actualizar", "No pude comprobar actualizaciones.\n" + str(e)))
+        threading.Thread(target=tarea, daemon=True).start()
+
+    def _resultado_update(self, tag, url, silencioso):
+        if not tag:
+            if not silencioso:
+                messagebox.showinfo("Actualizar", "No pude leer la última versión.")
+            return
+        if self._ver_tuple(tag) <= self._ver_tuple(VERSION_APP):
+            if not silencioso:
+                messagebox.showinfo("Actualizar", f"Ya tienes la última versión (v{VERSION_APP}).")
+            return
+        if not messagebox.askyesno("Actualización disponible",
+                                   f"Hay una versión nueva: v{tag}\nTienes la v{VERSION_APP}.\n\n¿Descargar el nuevo .exe ahora?"):
+            return
+        if not url:
+            import webbrowser
+            webbrowser.open("https://github.com/Jullz-ajv/Ultimate-Mod-Changer/releases/latest")
+            return
+        self._descargar_update(tag, url)
+
+    def _descargar_update(self, tag, url):
+        import threading
+        destino = os.path.join(AQUI, f"UltimateModChanger_v{tag}.exe")
+        self._barra_mostrar(f"Descargando v{tag}...", 0)
+        def tarea():
+            import urllib.request, ssl
+            try:
+                ctx = ssl.create_default_context()
+                req = urllib.request.Request(url, headers={"User-Agent": "UltimateModChanger"})
+                with urllib.request.urlopen(req, timeout=120, context=ctx) as r, open(destino, "wb") as f:
+                    total = int(r.headers.get("Content-Length", 0)); leido = 0
+                    while True:
+                        chunk = r.read(65536)
+                        if not chunk:
+                            break
+                        f.write(chunk); leido += len(chunk)
+                        if total:
+                            self.after(0, lambda v=leido * 100 // total: self._barra_mostrar(f"Descargando v{tag}...", v))
+                self.after(0, lambda: self._fin_update(destino))
+            except Exception as e:
+                self.after(0, lambda: (self._barra_ocultar(), messagebox.showerror("Actualizar", "Falló la descarga.\n" + str(e))))
+        threading.Thread(target=tarea, daemon=True).start()
+
+    def _fin_update(self, destino):
+        self._barra_ocultar("Descarga lista")
+        if messagebox.askyesno("Actualización descargada",
+                               f"Se descargó la nueva versión en:\n{destino}\n\n¿Abrir la carpeta? "
+                               "(cierra esta app y ejecuta el nuevo .exe)"):
+            try:
+                import subprocess
+                subprocess.Popen(f'explorer /select,"{destino}"')
+            except Exception:
+                pass
 
     def abrir_config(self):
         win = tk.Toplevel(self)
