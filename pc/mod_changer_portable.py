@@ -407,10 +407,11 @@ RUTA_CONFIG_APP = os.path.join(AQUI, "umc_config.json")
 def cargar_config():
     cfg = {"pc_mods": PC_MODS_DEFECTO, "carpetas": dict(CARPETAS_DEFECTO),
            "sd_preferida": "", "configurado": False,
-           "perfiles": {}, "id_online": "", "id_party": ""}
+           "perfiles": {}, "id_online": "", "id_party": "", "idioma": "es"}
     try:
         with open(RUTA_CONFIG_APP, "r", encoding="utf-8") as f:
             d = json.load(f)
+        cfg["idioma"] = "en" if d.get("idioma") == "en" else "es"
         if isinstance(d.get("pc_mods"), str) and d["pc_mods"]:
             cfg["pc_mods"] = d["pc_mods"]
         cfg["sd_preferida"] = d.get("sd_preferida", "") or ""
@@ -436,6 +437,363 @@ def guardar_config(cfg):
         return True
     except Exception:
         return False
+
+
+# ================================================================ idioma ES / EN
+def _cargar_idioma():
+    try:
+        with open(RUTA_CONFIG_APP, "r", encoding="utf-8") as f:
+            return "en" if json.load(f).get("idioma") == "en" else "es"
+    except Exception:
+        return "es"
+
+
+IDIOMA = _cargar_idioma()
+
+# Diccionario español -> inglés. La traducción se aplica sola al texto de los
+# widgets (ver abajo); si una cadena no está acá se deja tal cual (nombres de
+# mods, rutas, etc. no se tocan).
+TR = {
+    "Abrir carpeta del mod": "Open mod folder",
+    "Abrir en GameBanana": "Open in GameBanana",
+    "Abrir imagen": "Open image",
+    "Activarlos en el perfil que estoy editando": "Enable them in the profile I'm editing",
+    "Actualizar": "Update",
+    "Actualización disponible": "Update available",
+    "Actualización descargada": "Update downloaded",
+    "Agregar imagen...": "Add image...",
+    "Apagar el mod culpable": "Disable the culprit mod",
+    "Archivo": "File",
+    "Así quedarían tus mods nuevos": "This is how your new mods would look",
+    "Bienvenido a Ultimate Mod Changer": "Welcome to Ultimate Mod Changer",
+    "Busca y elige un resultado": "Search and pick a result",
+    "Buscando...": "Searching...",
+    "Buscar": "Search",
+    "Buscar duplicados y basura en la SD": "Find duplicates and junk on the SD",
+    "Buscar o pegar link:": "Search or paste link:",
+    "Buscar SD": "Find SD",
+    "Buscar:": "Search:",
+    "Cambiar de slot": "Change slot",
+    "Cambios sin guardar": "Unsaved changes",
+    "Cancelar": "Cancel",
+    "Captura": "Screenshot",
+    "Cargando imagen...": "Loading image...",
+    "Cargar": "Load",
+    "Carpeta": "Folder",
+    "Carpeta base de mods en el PC:": "Base mods folder on the PC:",
+    "Carpeta base de tus mods en el PC:": "Base folder of your mods on the PC:",
+    "Carpeta del PC:": "PC folder:",
+    "Causa probable": "Likely cause",
+    "Celda vacía = slot libre (se ve el skin original del juego).": "Empty cell = free slot (the game's original skin shows).",
+    "Cerrar": "Close",
+    "Chequeo online": "Online check",
+    "Choques": "Clashes",
+    "Choques encontrados": "Clashes found",
+    "Comparando SD con PC...": "Comparing SD with PC...",
+    "Configuracion": "Settings",
+    "Configuracion rapida (solo esta vez)": "Quick setup (this time only)",
+    "Consola": "Console",
+    "Copiar": "Copy",
+    "Copiar del PC": "Copy from PC",
+    "Copiar seleccionados a la SD": "Copy selected to the SD",
+    "Crashes": "Crashes",
+    "Crashes de Smash (atmosphere/crash_reports)": "Smash crashes (atmosphere/crash_reports)",
+    "Crear copia": "Create copy",
+    "Culpable": "Culprit",
+    "Cuándo": "When",
+    "Dejar 1 solo slot": "Keep only 1 slot",
+    "Descargas": "Downloads",
+    "Desmarcar visibles": "Deselect visible",
+    "Detalle": "Detail",
+    "Diagnóstico": "Diagnosis",
+    "Doble clic o espacio = activar/desactivar. Clic derecho = marcar apto / no apto online.": "Double click or space = enable/disable. Right click = mark online OK / not OK.",
+    "Donde esta la SD de la Switch:": "Where the Switch SD is:",
+    "Dos slots del mod quedarían en el mismo destino.": "Two slots of the mod would end up in the same destination.",
+    "El mismo perfil no puede ser el de online oficial y el de Nextendo.": "The same profile can't be both the official online one and the Nextendo one.",
+    "Elegir...": "Choose...",
+    "Elige el slot destino (C00 ... C07).": "Pick the target slot (C00 ... C07).",
+    "Elige un nombre nuevo que no exista en la carpeta de mods.": "Pick a new name that doesn't exist in the mods folder.",
+    "Elige un personaje": "Pick a character",
+    "En el perfil que estoy editando: activar la copia y apagar el original": "In the profile I'm editing: enable the copy and disable the original",
+    "En ese crash no identifiqué un mod específico.": "I couldn't identify a specific mod in that crash.",
+    "Entradas huérfanas quitadas y perfil guardado.": "Orphan entries removed and profile saved.",
+    "Error": "Error",
+    "Escribe los slots como C00, C01 ... C07.": "Write the slots as C00, C01 ... C07.",
+    "Ese crash no tiene captura de pantalla.": "That crash has no screenshot.",
+    "Ese mod no tiene imágenes": "That mod has no images",
+    "Espera": "Wait",
+    "Este mod no trae imagen de vista previa.": "This mod has no preview image.",
+    "Esto solo funciona en Windows.": "This only works on Windows.",
+    "Falta Pillow": "Pillow missing",
+    "Faltan plugins": "Missing plugins",
+    "GameBanana": "GameBanana",
+    "Gestor de mods para Smash Ultimate · ARCropolis": "Mod manager for Smash Ultimate · ARCropolis",
+    "Guardar": "Save",
+    "Guardé los cambios en memoria, pero no pude escribir": "I saved the changes in memory, but couldn't write",
+    "Imagen": "Image",
+    "La guardé, pero para verla dentro del gestor usa una imagen .png": "I saved it, but to see it inside the manager use a .png image",
+    "La SD se detecta sola; elige una letra solo si tienes varias conectadas.": "The SD is detected automatically; pick a letter only if you have several connected.",
+    "Limpiar entradas huérfanas del perfil": "Clean orphan entries from the profile",
+    "Limpieza": "Cleanup",
+    "Listo": "Done",
+    "Listo. El estado que tenías antes de restaurar también quedó respaldado.": "Done. The state you had before restoring was also backed up.",
+    "Lo que dicen los autores en GameBanana": "What the authors say on GameBanana",
+    "Marcar visibles": "Select visible",
+    "Mas opciones...": "More options...",
+    "Mod en el PC": "Mod on the PC",
+    "Modo NEXTENDO (enciende plugins)": "NEXTENDO mode (turns plugins on)",
+    "Modo ONLINE OFICIAL (apaga Nextendo)": "OFFICIAL ONLINE mode (turns Nextendo off)",
+    "Mods de la SD que no están en el PC": "SD mods that aren't on the PC",
+    "Mostrar:": "Show:",
+    "Mover": "Move",
+    "Mover seleccionados a _REVISAR_Y_BORRAR": "Move selected to _REVISAR_Y_BORRAR",
+    "NEXTENDO: plugins de Nextendo activos": "NEXTENDO: Nextendo plugins active",
+    "NINTENDO: plugins de Nextendo apagados": "NINTENDO: Nextendo plugins off",
+    "No cambiaste ningún slot.": "You didn't change any slot.",
+    "No encontré la carpeta de plugins de Smash en esta SD.": "I couldn't find Smash's plugins folder on this SD.",
+    "No encontré slots (cXX) en este mod. Puede ser un escenario, UI o efecto global.": "I didn't find slots (cXX) in this mod. It may be a stage, UI or global effect.",
+    "No encuentro la carpeta de mods del PC.": "I can't find the PC mods folder.",
+    "No encuentro tu carpeta Descargas o la carpeta de mods del PC.": "I can't find your Downloads folder or the PC mods folder.",
+    "No hay carpeta de reportes de crash en esta SD.": "There's no crash reports folder on this SD.",
+    "No hay ninguna SD cargada.": "No SD loaded.",
+    "No hay mods activos en este perfil. Selecciona algunos (Ctrl+clic).": "No active mods in this profile. Select some (Ctrl+click).",
+    "No pude bajar la imagen": "I couldn't download the image",
+    "No pude leer la última versión.": "I couldn't read the latest version.",
+    "Nombre": "Name",
+    "Nombre de la copia:": "Copy name:",
+    "Nombres de las subcarpetas (dentro de la carpeta base):": "Subfolder names (inside the base folder):",
+    "Ojo": "Heads up",
+    "Online:": "Online:",
+    "Organizar Descargas": "Organize Downloads",
+    "Otros slots": "Other slots",
+    "Para esto necesitas Pillow. Usa 'INSTALAR PILLOW (mejor calidad).bat'.": "You need Pillow for this. Use 'INSTALAR PILLOW (mejor calidad).bat'.",
+    "PC": "PC",
+    "Perfil de la Switch:": "Switch profile:",
+    "Perfil de mods:": "Mods profile:",
+    "Perfiles": "Profiles",
+    "Perfiles de la consola": "Console profiles",
+    "Personaje": "Character",
+    "Personajes": "Characters",
+    "Plugins de Smash (skyline/plugins)": "Smash plugins (skyline/plugins)",
+    "Plugins: ojo": "Plugins: heads up",
+    "Ponerlo en el slot:": "Put it in slot:",
+    "Primero aprieta 'Revisar plugins' y selecciona lo que quieres sacar.": "First press 'Check plugins' and select what you want to remove.",
+    "Primero carga la SD para ver tus perfiles.": "First load the SD to see your profiles.",
+    "Primero carga la SD.": "First load the SD.",
+    "Problema": "Problem",
+    "Qué": "What",
+    "Renombrar": "Rename",
+    "Restaurado": "Restored",
+    "Restaurar": "Restore",
+    "Restaurar nombres por defecto": "Restore default names",
+    "Restaurar respaldo": "Restore backup",
+    "Revisa los nombres (doble clic en una fila para cambiarlo) y aprieta 'Mover a mi base'.": "Check the names (double click a row to change it) and press 'Move to my base'.",
+    "Rojo = dos o más mods en el mismo slot": "Red = two or more mods in the same slot",
+    "Sacar de plugins": "Remove from plugins",
+    "Sacar los marcados de plugins": "Remove the marked ones from plugins",
+    "Salir de Ultimate S": "Exit Ultimate S",
+    "SD": "SD",
+    "SD expulsada. Puedes salir del modo USB en Hekate.": "SD ejected. You can exit USB mode in Hekate.",
+    "SD:": "SD:",
+    "Selecciona": "Select",
+    "Selecciona con clic (Ctrl o Shift para varios). Antes de copiar te avisa si choca con lo que tienes activo.": "Select with a click (Ctrl or Shift for several). Before copying it warns you if it clashes with what you have active.",
+    "Selecciona filas de duplicados, carpetas vacías o archivos basura.": "Select rows of duplicates, empty folders or junk files.",
+    "Selecciona un mod de la lista (un clic) primero.": "Select a mod from the list (one click) first.",
+    "Selecciona un personaje en la lista y vuelve a apretar el botón.": "Select a character from the list and press the button again.",
+    "Selecciona un solo mod de la lista (un clic) y vuelve a apretar el botón.": "Select a single mod from the list (one click) and press the button again.",
+    "Selecciona uno o más mods de la lista (Ctrl o Shift para varios).": "Select one or more mods from the list (Ctrl or Shift for several).",
+    "Selecciona uno o más mods de la lista.": "Select one or more mods from the list.",
+    "Si un mod ocupa varios slots (ej. C01-C04) se asigna en todos de una vez.": "If a mod uses several slots (e.g. C01-C04) it's assigned to all at once.",
+    "Sin cambios": "No changes",
+    "Slot inválido": "Invalid slot",
+    "Slot que quiero dejar:": "Slot I want to keep:",
+    "Slots repetidos": "Repeated slots",
+    "Solo los que faltan en la SD": "Only the ones missing on the SD",
+    "Solo mods activos del perfil": "Only active mods of the profile",
+    "Tienes cambios sin guardar en este perfil. ¿Descartarlos?": "You have unsaved changes in this profile. Discard them?",
+    "Tienes cambios sin guardar. ¿Guardarlos primero?": "You have unsaved changes. Save them first?",
+    "Tienes cambios sin guardar. ¿Los guardo antes de renombrar?": "You have unsaved changes. Should I save them before renaming?",
+    "Tipo": "Type",
+    "Todavía estoy analizando los mods. Prueba en unos segundos.": "I'm still analyzing the mods. Try again in a few seconds.",
+    "Todo al día": "All up to date",
+    "Todos los mods de la SD": "All SD mods",
+    "Todos los seleccionados ya están en la SD con ese nombre.": "All selected are already on the SD with that name.",
+    "Ultimate S": "Ultimate S",
+    "Ultimate S no está en la SD y tampoco encontré el pack en tu carpeta de mods del PC.": "Ultimate S isn't on the SD and I didn't find the pack in your PC mods folder either.",
+    "Ver captura": "View screenshot",
+    "Vista previa": "Preview",
+    "Voy a mover estos archivos fuera de skyline/plugins": "I'm going to move these files out of skyline/plugins",
+    "Ya existe": "Already exists",
+    "Ya hay un mod con ese nombre en la SD.": "There's already a mod with that name on the SD.",
+    "Ya hay un perfil con ese nombre.": "There's already a profile with that name.",
+    "¿En la SD?": "On the SD?",
+    "↺ Quitar mi marca (volver a lo automático)": "↺ Remove my mark (back to automatic)",
+    "⏏ Expulsar SD": "⏏ Eject SD",
+    "⚙ Configuracion": "⚙ Settings",
+    "⚙ Perfiles": "⚙ Profiles",
+    "⚡ Modo ULTIMATE S": "⚡ ULTIMATE S mode",
+    "✔ Aplicar al perfil": "✔ Apply to profile",
+    "✔ Aplicar seleccionados": "✔ Apply selected",
+    "✔ Carpeta de plugins limpia": "✔ Plugins folder is clean",
+    "✔ Usar esta imagen": "✔ Use this image",
+    "⟳ Buscar actualización": "⟳ Check for updates",
+    "🎯 Elegir slots del personaje": "🎯 Pick character slots",
+    "📥 Copiar seleccionados al PC": "📥 Copy selected to PC",
+    "📥 Mover a mi base": "📥 Move to my base",
+    "📦 Descomprimir y ordenar": "📦 Unzip and sort",
+    "📦 Organizar Descargas": "📦 Organize Downloads",
+    "🔄 Traer de la SD lo que falta en el PC": "🔄 Bring from SD what's missing on PC",
+    "🔎 Buscar imagen en GameBanana": "🔎 Find image on GameBanana",
+    "🔎 Leer crashes": "🔎 Read crashes",
+    "🧹 Revisar plugins": "🧹 Check plugins",
+}
+TR.update({
+    "Efectos": "Effects",
+    "Escenarios": "Stages",
+    "HUD / UI": "HUD / UI",
+    "Activos": "Active",
+    "Apagados": "Off",
+    "Todos": "All",
+    "Con choque": "With clash",
+    "Con riesgo online": "Online risk",
+    "Activar seleccionados": "Enable selected",
+    "Apagar seleccionados": "Disable selected",
+    "Cambiar slot...": "Change slot...",
+    "Revisar choques": "Check clashes",
+    "Exportar CSV": "Export CSV",
+    "Nuevo perfil": "New profile",
+    "Renombrar...": "Rename...",
+    "Restaurar...": "Restore...",
+    "💾 Guardar cambios": "💾 Save changes",
+    "▶ Usar al abrir el juego": "▶ Use when opening the game",
+    "🌐 Online según GameBanana": "🌐 Online per GameBanana",
+    "🎯 Dejar 1 solo slot...": "🎯 Keep only 1 slot...",
+    "🛡 Perfil seguro online": "🛡 Online-safe profile",
+    "(elige un mod)\n\nTip: agrega una captura\ncon 'Agregar imagen'": "(pick a mod)\n\nTip: add a screenshot\nwith 'Add image'",
+    "Celda vacía = slot libre (se ve el skin original del juego). Doble clic en un personaje = elegir un mod por slot.": "Empty cell = free slot (the game's original skin shows). Double click a character = pick a mod per slot.",
+    "No encontré la SD con ARCropolis. Monta la SD (Hekate > USB Tools > SD Card) y aprieta 'Buscar SD'.": "I couldn't find the SD with ARCropolis. Mount the SD (Hekate > USB Tools > SD Card) and press 'Find SD'.",
+    "Nada se borra: lo que saques queda en la SD en ultimate/_REVISAR_Y_BORRAR/plugins sacados (ahí Smash no lo carga).": "Nothing is deleted: what you remove stays on the SD in ultimate/_REVISAR_Y_BORRAR/plugins sacados (Smash won't load it there).",
+    "Nada se borra: lo seleccionado se mueve a ultimate/_REVISAR_Y_BORRAR en la SD (fuera de mods, el juego no lo carga).": "Nothing is deleted: the selection is moved to ultimate/_REVISAR_Y_BORRAR on the SD (outside mods, the game won't load it).",
+    "Doble clic o espacio = activar/desactivar. Clic derecho = marcar apto / no apto online. Clic en el título de una columna = ordenar.\nNada se escribe en la SD hasta 'Guardar cambios'.": "Double click or space = enable/disable. Right click = mark online OK / not OK. Click a column title = sort.\nNothing is written to the SD until 'Save changes'.",
+    "Agrupado por el escenario que reemplazan: en cada uno deja UNO activo (si dos chocan, salen en rojo).\nOjo online: los que cambian la forma o colisión del escenario NO son aptos. Doble clic o espacio = activar/apagar. Nada se escribe hasta 'Guardar cambios'.": "Grouped by the stage they replace: in each one keep ONE active (if two clash, they show in red).\nOnline note: the ones that change the stage's shape or collision are NOT allowed. Double click or space = enable/disable. Nothing is written until 'Save changes'.",
+    "Agrupado por lo que cambia (fuentes, menú, arenas online, carga...). En cada grupo deja UNO activo: si hay dos que tocan los mismos archivos, la fila sale en rojo.\nDoble clic o espacio = activar/apagar. Nada se escribe hasta 'Guardar cambios'.": "Grouped by what they change (fonts, menu, online arenas, loading...). In each group keep ONE active: if two touch the same files, the row shows in red.\nDouble click or space = enable/disable. Nothing is written until 'Save changes'.",
+    "Doble clic o espacio = activar/apagar. GLOBAL = cambia los efectos de TODOS los slots del personaje: dos globales del mismo personaje chocan.\nTambién salen las skins que traen efectos globales, porque pisan los efectos de los otros slots. Nada se escribe hasta 'Guardar cambios'.": "Double click or space = enable/disable. GLOBAL = changes the effects of ALL the character's slots: two globals of the same character clash.\nSkins that carry global effects also show up, because they override the other slots' effects. Nothing is written until 'Save changes'.",
+})
+TR.update({
+    "(déjalo igual si no quieres moverlo)": "(leave it as is if you don't want to move it)",
+    "(elige un mod)": "(pick a mod)",
+    "Expulsar": "Eject",
+    "Sin imagen de vista previa.\nUsa 'Agregar imagen...'": "No preview image.\nUse 'Add image...'",
+    "No encontré duplicados, carpetas vacías ni archivos basura. 👌": "No duplicates, empty folders or junk files found. 👌",
+    "No hay choques entre los mods activos de este perfil. 👍": "No clashes between the active mods of this profile. 👍",
+    "No hay comprimidos nuevos en Descargas. 👌": "No new archives in Downloads. 👌",
+    "Todos los mods de la SD (activos y apagados) ya están en tu base del PC. 👌": "All SD mods (active and off) are already in your PC base. 👌",
+    "Ponle nombre a cada perfil de tu Switch y marca cuál usas para el online": "Name each profile of your Switch and mark which you use for online",
+    "Esta app edita los mods de tu Switch (ARCropolis).": "This app edits your Switch mods (ARCropolis).",
+    "Guardé el perfil, pero al leerlo de vuelta de la SD no coincide.": "I saved the profile, but reading it back from the SD it doesn't match.",
+    "Falló la descarga.": "Download failed.",
+    "No pude comprobar actualizaciones.": "I couldn't check for updates.",
+    "Para usar una foto de fondo necesitas Pillow.": "To use a background photo you need Pillow.",
+    "Comprimidos en Descargas que todavía no ordené. Marqué los de los últimos 3 días; elige cuáles": "Archives in Downloads I haven't sorted yet. I marked the ones from the last 3 days; choose which",
+    "Encontré archivos en skyline/plugins que pueden botar el juego:": "I found files in skyline/plugins that may crash the game:",
+    "Saqué de plugins:": "Removed from plugins:",
+    "Se COPIA (en la SD no se toca nada). Si ya existe una carpeta con ese nombre, la copia queda como": "It is COPIED (nothing on the SD is touched). If a folder with that name already exists, the copy is kept as",
+    "Ultimate S necesita estos plugins y NO están en la SD:": "Ultimate S needs these plugins and they are NOT on the SD:",
+    "Tienes cambios sin guardar en este perfil.": "You have unsaved changes in this profile.",
+    "Algunos no se pudieron ordenar:": "Some could not be sorted:",
+    ("(Si no tienes una coleccion en el PC todavia, deja esto como esta: se usa solo en la "
+     "pestana 'Copiar del PC'.)"):
+    ("(If you don't have a collection on the PC yet, leave this as is: it's only used in the "
+     "'Copy from PC' tab.)"),
+    ("Esta app edita los mods de tu Switch (ARCropolis).\n\n"
+     "1) La SD se detecta sola cuando la conectas por USB (Hekate > USB Tools > SD Card).\n"
+     "2) Solo necesito saber donde guardas tu coleccion de mods en el PC (la carpeta base que "
+     "contiene subcarpetas como las de skins, efectos y escenarios).\n\n"
+     "Puedes elegirla ahora o dejarla para despues. Siempre podras cambiar todo en el boton "
+     "⚙ Configuracion."):
+    ("This app edits your Switch mods (ARCropolis).\n\n"
+     "1) The SD is detected automatically when you connect it via USB (Hekate > USB Tools > SD Card).\n"
+     "2) I just need to know where you keep your mod collection on the PC (the base folder that "
+     "contains subfolders like skins, effects and stages).\n\n"
+     "You can pick it now or leave it for later. You can always change everything with the "
+     "⚙ Settings button."),
+})
+
+
+def L(s):
+    if IDIOMA == "es" or not isinstance(s, str):
+        return s
+    if s in TR:
+        return TR[s]
+    core = s.strip()
+    if core and core in TR:   # preserva la indentación/espacios alrededor
+        lead = s[:len(s) - len(s.lstrip())]
+        trail = s[len(s.rstrip()):]
+        return lead + TR[core] + trail
+    return s
+
+
+# --- traducción automática del texto de los widgets, sin tocar cada llamada ---
+def _tr_kw(kw):
+    if IDIOMA == "en":
+        for k in ("text", "label"):
+            if k in kw and isinstance(kw[k], str):
+                kw[k] = L(kw[k])
+    return kw
+
+
+def _wrap_widget(cls):
+    class _W(cls):
+        def __init__(self, *a, **k):
+            super().__init__(*a, **_tr_kw(k))
+
+        def configure(self, cnf=None, **k):
+            return super().configure(cnf, **_tr_kw(k))
+        config = configure
+    _W.__name__ = cls.__name__
+    _W.__qualname__ = cls.__name__
+    return _W
+
+
+for _m, _n in [(ttk, "Label"), (ttk, "Button"), (ttk, "Checkbutton"), (ttk, "Radiobutton"),
+               (ttk, "Labelframe"), (tk, "Label"), (tk, "Button"), (tk, "Checkbutton"), (tk, "Radiobutton")]:
+    setattr(_m, _n, _wrap_widget(getattr(_m, _n)))
+ttk.LabelFrame = ttk.Labelframe
+
+if IDIOMA == "en":
+    _o_title = tk.Wm.title
+    def _w_title(self, string=None):
+        return _o_title(self, L(string) if isinstance(string, str) else string)
+    tk.Wm.title = _w_title
+
+    _o_madd = tk.Menu.add
+    def _w_madd(self, itemType, cnf={}, **kw):
+        if isinstance(kw.get("label"), str):
+            kw["label"] = L(kw["label"])
+        return _o_madd(self, itemType, cnf, **kw)
+    tk.Menu.add = _w_madd
+
+    _o_nb = ttk.Notebook.add
+    def _w_nb(self, child, **kw):
+        if isinstance(kw.get("text"), str):
+            kw["text"] = L(kw["text"])
+        return _o_nb(self, child, **kw)
+    ttk.Notebook.add = _w_nb
+
+    _o_hd = ttk.Treeview.heading
+    def _w_hd(self, column, option=None, **kw):
+        if isinstance(kw.get("text"), str):
+            kw["text"] = L(kw["text"])
+        return _o_hd(self, column, option, **kw)
+    ttk.Treeview.heading = _w_hd
+
+    for _fn in ("showinfo", "showerror", "showwarning", "askyesno", "askokcancel", "askquestion"):
+        def _mk(_orig):
+            def _w(title=None, message=None, **k):
+                return _orig(L(title) if isinstance(title, str) else title,
+                             L(message) if isinstance(message, str) else message, **k)
+            return _w
+        setattr(messagebox, _fn, _mk(getattr(messagebox, _fn)))
 
 
 def cargar_veredictos():
@@ -1238,6 +1596,8 @@ class Gestor(tk.Tk):
         ttk.Button(arriba, text="Buscar SD", command=self.cargar_sd).pack(side="left", padx=self.px(6))
         ttk.Button(arriba, text="⚙ Configuracion", command=self.abrir_config).pack(side="left", padx=self.px(2))
         ttk.Button(arriba, text="⟳ Buscar actualización", command=lambda: self.buscar_actualizacion(False)).pack(side="right", padx=self.px(2))
+        ttk.Button(arriba, text=("EN" if IDIOMA == "es" else "ES"), width=4,
+                   command=self._cambiar_idioma).pack(side="right", padx=self.px(2))
         ttk.Label(arriba, text="Perfil de la Switch:").pack(side="left", padx=(16, 0))
         self.cb_perfil = ttk.Combobox(arriba, width=30, state="readonly")
         self.cb_perfil.pack(side="left", padx=4)
@@ -1910,6 +2270,15 @@ class Gestor(tk.Tk):
         while len(n) < 3:
             n.append(0)
         return tuple(n)
+
+    def _cambiar_idioma(self):
+        nuevo = "en" if IDIOMA == "es" else "es"
+        self.cfg["idioma"] = nuevo
+        guardar_config(self.cfg)
+        if IDIOMA == "es":
+            messagebox.showinfo("Idioma", "Idioma cambiado a Inglés. Cierra y vuelve a abrir la app para aplicarlo.")
+        else:
+            messagebox.showinfo("Language", "Language changed to Spanish. Close and reopen the app to apply it.")
 
     def buscar_actualizacion(self, silencioso=True):
         import threading
