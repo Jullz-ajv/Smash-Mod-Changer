@@ -71,8 +71,8 @@ static const char* STR[S_COUNT][2] = {
     /*FOOT_SLOT*/ {"A  poner este      Y  dejarlo SOLO en este slot      B  volver",
                    "A  set this      Y  keep it ONLY on this slot      B  back"},
     /*FOOT_EFFECTS*/ {"A  prender/apagar efecto      B  volver", "A  toggle effect      B  back"},
-    /*FOOT_PROFILES*/{"A  editar perfil      Y  editar y que Smash lo cargue      B  volver",
-                      "A  edit profile      Y  edit and make Smash load it      B  back"},
+    /*FOOT_PROFILES*/{"A  editar      Y  editar y cargar en Smash      X  restaurar respaldo      B  volver",
+                      "A  edit      Y  edit and load in Smash      X  restore backup      B  back"},
     /*PICKMOD*/   {"elige un mod", "pick a mod"},
     /*EFFTITLE*/  {"efectos (one slot effect)", "effects (one slot effect)"},
     /*ONLINEMODE*/{"Modo online actual: ", "Current online mode: "},
@@ -294,7 +294,7 @@ static int hit_en(int px, int py, int kind) {
 }
 
 // ------------------------------------------------------------------ estado UI
-enum Pantalla { P_PERSONAJES, P_STAGES, P_HUD, P_MODS, P_PERFILES, P_PLUGINS, P_CHAR, P_SLOT, P_EFECTOS };
+enum Pantalla { P_PERSONAJES, P_STAGES, P_HUD, P_MODS, P_PERFILES, P_PLUGINS, P_CHAR, P_SLOT, P_EFECTOS, P_CHANGELOG };
 static int g_tab = 0;
 static Pantalla g_pant = P_PERSONAJES;
 static int g_sel = 0;
@@ -825,7 +825,7 @@ static void pant_mods() {
     scrollbar((int)g_lista_mods.size());
     char info[48]; snprintf(info, sizeof info, "%zu / %zu", marcados.size(), mods.size());
     string pie = Ts(S_FOOT_MODS) + (g_solo_activos ? T(S_SHOWALL) : T(S_ONLYACTIVE)) + "      " + info +
-                 (g_idioma == L_ES ? "   R3 buscar" : "   R3 search");
+                 (g_idioma == L_ES ? "   Y resolver choques   R3 buscar" : "   Y resolve clashes   R3 search");
     if (!g_busca.empty()) pie += "  [" + g_busca + "]";
     dibujar_footer(pie);
 }
@@ -1054,8 +1054,19 @@ static void pant_slot() {
             int mi = g_cands[idx - 1];
             bool on = marcados.count(mi);
             texto(f_med, on ? "[x]" : "[ ]", 40, y + 9, on ? C_VERDE : C_SUAVE, 0);
-            texto(f_med, recorta(f_med, mods[mi].nombre, barw - 260), 90, y + 9, sel ? C_TXT : (on ? C_VERDE : C_TXT), 0);
-            texto(f_sml, recorta(f_sml, slots_txt(mods[mi], g_pj_actual), 160), barw - 10, y + 11, C_SUAVE, 2);
+            // miniatura del skin (preview del mod)
+            int bx = 92, by = y + 5, bw = 50, bh = FILA - 12;
+            box(bx, by, bw, bh, {0x0d, 0x08, 0x0a, 255});
+            int pw = 0, ph = 0; SDL_Texture* pt = preview_de(mi, &pw, &ph);
+            if (pt && pw > 0 && ph > 0) {
+                double s = std::min((double)bw / pw, (double)bh / ph);
+                int dw = (int)(pw * s), dh = (int)(ph * s);
+                SDL_Rect d = {bx + (bw - dw) / 2, by + (bh - dh) / 2, dw, dh};
+                SDL_RenderCopy(ren, pt, nullptr, &d);
+            }
+            rborde(bx, by, bw, bh, 4, sel ? C_ORO : C_BORDE);
+            texto(f_med, recorta(f_med, mods[mi].nombre, barw - 330), 152, y + 9, sel ? C_TXT : (on ? C_VERDE : C_TXT), 0);
+            texto(f_sml, recorta(f_sml, slots_txt(mods[mi], g_pj_actual), 150), barw - 10, y + 11, C_SUAVE, 2);
         }
         hit(24, y, barw, FILA - 2, HK_ROW, idx);
     }
@@ -1071,6 +1082,23 @@ static bool guardar_ui() {
     if (g_idioma == L_ES) avisar(ok ? "Guardado '" + ws_editando + "' (" + std::to_string(marcados.size()) + " mods)." : "ERROR: no pude guardar el perfil.");
     else avisar(ok ? "Saved '" + ws_editando + "' (" + std::to_string(marcados.size()) + " mods)." : "ERROR: could not save the profile.");
     return ok;
+}
+// Deja 1 skin por slot en TODO el perfil. Itera porque quitar un mod (que puede
+// ocupar varios slots) cambia la ocupacion. Devuelve cuantos desactivo.
+static int resolver_todos_choques() {
+    int total = 0;
+    for (int pasada = 0; pasada < 32; pasada++) {
+        auto occ = ocupacion();
+        int quitados = 0;
+        for (auto& e : occ)
+            if (e.second.size() > 1)
+                for (size_t k = 1; k < e.second.size(); k++)
+                    if (marcados.erase(e.second[k])) quitados++;
+        total += quitados;
+        if (!quitados) break;
+    }
+    if (total) cambios = true;
+    return total;
 }
 static void elegir_mod_slot(int idx) {
     for (int c : g_cands) marcados.erase(c);
@@ -1214,6 +1242,48 @@ static void fondo_pantalla() {
     SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
 }
 
+// ------------------------------------------------------------------ changelog
+static vector<string> g_cl_lineas;   // notas del release ya envueltas
+static vector<string> envolver(TTF_Font* f, const string& s, int maxw) {
+    vector<string> out;
+    size_t ini = 0;
+    for (size_t i = 0; i <= s.size(); i++) {
+        if (i == s.size() || s[i] == '\n') {
+            string linea = s.substr(ini, i - ini);
+            ini = i + 1;
+            string cur, word;
+            auto flush = [&]() {
+                if (word.empty()) return;
+                string t = cur.empty() ? word : cur + " " + word;
+                if (ancho_texto(f, t) <= maxw) cur = t;
+                else { if (!cur.empty()) out.push_back(cur); cur = word; }
+                word.clear();
+            };
+            for (char c : linea) { if (c == ' ' || c == '\t') flush(); else word += c; }
+            flush();
+            out.push_back(cur);   // puede ser "" (linea en blanco) -> separador
+        }
+    }
+    return out;
+}
+static void pant_changelog() {
+    string tit = (g_idioma == L_ES ? "NOVEDADES " : "WHAT'S NEW ") + g_upd.tag;
+    texto(f_tab, tit, 30, Y_LISTA - 6, C_ORO, 0);
+    int base = Y_LISTA + 34, lh = 26;
+    int vis = (Y_FOOT - 8 - base) / lh;
+    for (int i = 0; i < vis && g_scroll + i < (int)g_cl_lineas.size(); i++)
+        texto(f_med, recorta(f_med, g_cl_lineas[g_scroll + i], W - 80), 32, base + i * lh, C_TXT, 0);
+    // scrollbar por lineas
+    int total = (int)g_cl_lineas.size();
+    if (total > vis) {
+        int tx = W - 22, th = std::max(24, vis * lh * vis / total);
+        int ty = base + (vis * lh - th) * g_scroll / std::max(1, total - vis);
+        box(tx, base, 5, vis * lh, C_PANEL2); rbox(tx, ty, 5, th, 2, C_BORDE);
+    }
+    dibujar_footer(g_idioma == L_ES ? "A  descargar e instalar      B  cancelar      (flechas: desplazar)"
+                                    : "A  download & install      B  cancel      (arrows: scroll)");
+}
+
 static void render() {
     g_hits.clear();
     fondo_pantalla();
@@ -1231,23 +1301,15 @@ static void render() {
         case P_CHAR: pant_char(); break;
         case P_SLOT: pant_slot(); break;
         case P_EFECTOS: pant_efectos(); break;
+        case P_CHANGELOG: pant_changelog(); break;
     }
     SDL_RenderPresent(ren);
 }
 
 // Busca/instala actualizaciones. Primer toque: consulta. Segundo toque (si hay): instala.
+// Consulta GitHub; si hay version nueva abre la pantalla de novedades (changelog).
 static void flujo_update() {
     bool es = (g_idioma == L_ES);
-    if (g_upd_pend && !g_upd.url.empty()) {
-        avisar(es ? "Descargando actualizacion..." : "Downloading update...");
-        render();   // mostrar el aviso antes de bloquear por la descarga
-        bool ok = instalar_update(g_upd.url, RUTA_NRO);
-        g_upd_pend = false;
-        if (ok) avisar(es ? ("Listo: " + g_upd.tag + ". Cierra y reabre la app.")
-                          : ("Done: " + g_upd.tag + ". Close and reopen the app."));
-        else avisar(es ? "No pude descargar la actualizacion." : "Could not download the update.");
-        return;
-    }
     avisar(es ? "Buscando actualizacion..." : "Checking for updates...");
     render();       // mostrar el aviso antes de bloquear por la consulta
     g_upd = buscar_update(REPO_API, VER_APP);
@@ -1256,9 +1318,24 @@ static void flujo_update() {
                                 : ("You're on the latest version (" + string(VER_APP) + ").")); return; }
     if (g_upd.url.empty()) { avisar(es ? ("Hay " + g_upd.tag + " pero no encontre el .nro.")
                                        : ("There's " + g_upd.tag + " but I couldn't find the .nro.")); return; }
+    // hay actualizacion -> mostrar changelog
+    string notas = g_upd.body;
+    if (notas.empty()) notas = es ? "(el release no trae notas)" : "(the release has no notes)";
+    g_cl_lineas = envolver(f_med, notas, W - 80);
     g_upd_pend = true;
-    avisar(es ? ("Hay " + g_upd.tag + ". Toca 'actualizar' otra vez para instalar.")
-              : (g_upd.tag + " available. Tap 'update' again to install."));
+    g_pant = P_CHANGELOG; g_sel = 0; g_scroll = 0;
+}
+// Descarga e instala la actualizacion ya encontrada (desde la pantalla de novedades).
+static void instalar_update_ui() {
+    bool es = (g_idioma == L_ES);
+    avisar(es ? "Descargando e instalando..." : "Downloading and installing...");
+    render();   // mostrar el aviso antes de bloquear por la descarga
+    bool ok = instalar_update(g_upd.url, RUTA_NRO);
+    g_upd_pend = false;
+    g_pant = P_PLUGINS; g_sel = 0; g_scroll = 0;
+    if (ok) avisar(es ? ("Listo: " + g_upd.tag + ". Cierra y reabre la app.")
+                      : ("Done: " + g_upd.tag + ". Close and reopen the app."));
+    else avisar(es ? "No pude descargar la actualizacion." : "Could not download the update.");
 }
 
 int main(int, char**) {
@@ -1330,7 +1407,12 @@ int main(int, char**) {
         u64 kdir = kd;
         if (kh & dirs) { rep++; if (rep > 18 && rep % 3 == 0) kdir |= (kh & dirs); } else rep = 0;
 
-        if (g_pant == P_PERSONAJES) {   // navegacion 2D en la grilla
+        if (g_pant == P_CHANGELOG) {    // desplazar las notas
+            int lh = 26, base = Y_LISTA + 34, vis = (Y_FOOT - 8 - base) / lh;
+            int maxs = std::max(0, (int)g_cl_lineas.size() - vis);
+            if (kdir & HidNpadButton_AnyDown) { if (g_scroll < maxs) g_scroll++; g_dirty = true; }
+            if (kdir & HidNpadButton_AnyUp) { if (g_scroll > 0) g_scroll--; g_dirty = true; }
+        } else if (g_pant == P_PERSONAJES) {   // navegacion 2D en la grilla
             int cols = GCOLS;
             if (kdir & HidNpadButton_AnyUp) { if (g_sel - cols >= 0) g_sel -= cols; g_dirty = true; }
             if (kdir & HidNpadButton_AnyDown) { if (g_sel + cols < total) g_sel += cols; g_dirty = true; }
@@ -1346,9 +1428,14 @@ int main(int, char**) {
         }
         if (kd & HidNpadButton_ZL) { if (g_pant <= P_PLUGINS && g_tab > 0) entrar_tab(g_tab - 1); g_dirty = true; }
         if (kd & HidNpadButton_ZR) { if (g_pant <= P_PLUGINS && g_tab < NTABS - 1) entrar_tab(g_tab + 1); g_dirty = true; }
-        if (kd & HidNpadButton_A) { if (total) activar_fila(g_sel); g_dirty = true; }
+        if (kd & HidNpadButton_A) {
+            if (g_pant == P_CHANGELOG) instalar_update_ui();
+            else if (total) activar_fila(g_sel);
+            g_dirty = true;
+        }
         if (kd & HidNpadButton_B) {
-            if (!g_busca.empty() && (g_pant == P_PERSONAJES || g_pant == P_MODS || g_pant == P_STAGES || g_pant == P_HUD)) { g_busca.clear(); g_sel = 0; g_scroll = 0; }
+            if (g_pant == P_CHANGELOG) { g_pant = P_PLUGINS; g_upd_pend = false; g_sel = 0; g_scroll = 0; }
+            else if (!g_busca.empty() && (g_pant == P_PERSONAJES || g_pant == P_MODS || g_pant == P_STAGES || g_pant == P_HUD)) { g_busca.clear(); g_sel = 0; g_scroll = 0; }
             else if (g_pant == P_SLOT) { g_pant = P_CHAR; g_sel = g_slot_actual; g_scroll = 0; }
             else if (g_pant == P_CHAR) { g_pant = P_PERSONAJES; g_tab = 0; g_sel = g_pj_idx; g_scroll = 0; }
             else if (g_pant == P_EFECTOS) { g_pant = P_CHAR; g_sel = 8; g_scroll = 0; }
@@ -1357,6 +1444,12 @@ int main(int, char**) {
         if (kd & HidNpadButton_X) {
             if (g_pant == P_MODS || g_pant == P_STAGES || g_pant == P_HUD) { g_solo_activos = !g_solo_activos; g_sel = 0; g_scroll = 0; }
             else if (g_pant == P_PERSONAJES) { g_filtro = (g_filtro + 1) % 4; g_sel = 0; g_scroll = 0; }
+            else if (g_pant == P_PERFILES && g_sel < (int)workspaces.size()) {   // restaurar respaldo del perfil seleccionado
+                string nom = workspaces[g_sel].first;
+                string fecha = restaurar_ultimo_respaldo(nom);
+                if (fecha.empty()) avisar(g_idioma == L_ES ? ("Sin respaldos de '" + nom + "'.") : ("No backups for '" + nom + "'."));
+                else avisar(g_idioma == L_ES ? ("Restaure '" + nom + "' del respaldo " + fecha + ".") : ("Restored '" + nom + "' from backup " + fecha + "."));
+            }
             else if (g_pant == P_PLUGINS) {   // dock: cambiar modo online sin tocar
                 bool next = modo_actual().find("NEXTENDO") == string::npos;
                 avisar(cambiar_modo(next, g_idioma == L_EN));
@@ -1374,6 +1467,10 @@ int main(int, char**) {
         if (kd & HidNpadButton_Y) {
             if (g_pant == P_PERSONAJES) {
                 random_loadout();
+            } else if (g_pant == P_MODS) {
+                int n = resolver_todos_choques();
+                avisar(g_idioma == L_ES ? (n ? "Choques resueltos: deje 1 skin en " + std::to_string(n) + " caso(s)." : "No habia choques.")
+                                        : (n ? "Clashes resolved: kept 1 skin in " + std::to_string(n) + " case(s)." : "No clashes found."));
             } else if (g_pant == P_PERFILES && total) {
                 cargar_ws(workspaces[g_sel].first);
                 avisar(g_idioma == L_ES ? (activar_ws(ws_editando) ? "Smash cargara '" + ws_editando + "'." : "No pude activar.") : (activar_ws(ws_editando) ? "Smash will load '" + ws_editando + "'." : "Could not activate."));

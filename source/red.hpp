@@ -83,6 +83,35 @@ static string json_str(const string& j, const string& clave) {
     if (b == string::npos) return "";
     return j.substr(a + 1, b - a - 1);
 }
+// extrae un string JSON respetando escapes (\n, \", \\, \uXXXX...) y lo desescapa
+static string json_str_esc(const string& j, const string& clave) {
+    string pat = "\"" + clave + "\"";
+    size_t p = j.find(pat);
+    if (p == string::npos) return "";
+    p = j.find(':', p + pat.size());
+    if (p == string::npos) return "";
+    size_t a = j.find('"', p);
+    if (a == string::npos) return "";
+    string out;
+    for (size_t i = a + 1; i < j.size(); i++) {
+        char c = j[i];
+        if (c == '\\' && i + 1 < j.size()) {
+            char n = j[++i];
+            switch (n) {
+                case 'n': out += '\n'; break;
+                case 't': out += ' '; break;
+                case 'r': break;
+                case '"': out += '"'; break;
+                case '\\': out += '\\'; break;
+                case '/': out += '/'; break;
+                case 'u': i += 4; out += ' '; break;   // ignora escapes unicode
+                default: out += n;
+            }
+        } else if (c == '"') break;
+        else out += c;
+    }
+    return out;
+}
 // URL del asset .nro: busca el nombre y luego su browser_download_url
 static string asset_nro_url(const string& j) {
     size_t p = j.find("UltimateModChanger.nro");
@@ -118,6 +147,7 @@ struct InfoUpd {
     bool hay = false;    // hay una version mas nueva
     string tag;          // ultima version (ej. v2.2.0)
     string url;          // url del .nro nuevo
+    string body;         // notas del release (changelog)
 };
 
 static InfoUpd buscar_update(const string& api, const string& ver_actual) {
@@ -130,6 +160,7 @@ static InfoUpd buscar_update(const string& api, const string& ver_actual) {
     r.ok = true;
     r.tag = tag;
     r.url = asset_nro_url(body);
+    r.body = json_str_esc(body, "body");
     r.hay = cmp_ver(ver_actual, tag) < 0;
     return r;
 }

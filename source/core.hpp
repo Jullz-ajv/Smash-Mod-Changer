@@ -488,6 +488,31 @@ static bool activar_ws(const string& nombre) {
     return true;
 }
 
+// respaldos de un perfil (archivo__YYYYmmdd_HHMMSS), mas reciente primero
+static vector<string> listar_respaldos(const string& archivo) {
+    string d = usuarios[u_sel].carpeta + "/_respaldos_gestor";
+    vector<string> out;
+    string pref = archivo + "__";
+    for (auto& f : listar(d, false))
+        if (f.rfind(pref, 0) == 0) out.push_back(f);
+    std::sort(out.rbegin(), out.rend());   // el timestamp hace que el mas nuevo quede primero
+    return out;
+}
+// restaura el respaldo mas reciente de 'nombre', respaldando antes el estado actual.
+// devuelve "" si no hay respaldos o fallo; si no, la fecha del respaldo restaurado.
+static string restaurar_ultimo_respaldo(const string& nombre) {
+    string rp = usuarios[u_sel].carpeta;
+    string arch = archivo_ws(nombre);
+    auto bks = listar_respaldos(arch);
+    if (bks.empty()) return "";
+    string src = rp + "/_respaldos_gestor/" + bks[0];   // capturar ANTES de respaldar
+    respaldar(rp, arch);                                 // respalda el estado actual
+    if (!copiar(src, rp + "/" + arch)) return "";
+    string fecha = bks[0].substr(bks[0].rfind("__") + 2);
+    if (nombre == ws_editando) cargar_ws(ws_editando);   // recargar en memoria
+    return fecha;
+}
+
 // ocupación (luchador, slot) -> mods activos
 static std::map<std::pair<string, int>, vector<int>> ocupacion() {
     std::map<std::pair<string, int>, vector<int>> occ;
