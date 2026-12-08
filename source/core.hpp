@@ -195,6 +195,7 @@ struct Mod {
     string nombre;
     u64 hash = 0;
     std::set<std::pair<string, int>> slots;  // (luchador, slot)
+    std::set<string> efectos;                // luchadores a los que les mete efectos
     bool tiene_plugin = false;
 };
 
@@ -217,6 +218,9 @@ static string aviso;
 static void escanear_mod(Mod& m) {
     string base = RUTA_MODS + "/" + m.nombre;
     m.tiene_plugin = existe(base + "/plugin.nro");
+    // efectos: effect/fighter/<luchador>/...  (incluye one-slot-effect en cXX)
+    string ef = base + "/effect/fighter";
+    if (es_dir(ef)) for (auto& pj : listar(ef, true)) m.efectos.insert(minus(pj));
     string f = base + "/fighter";
     if (es_dir(f)) {
         // igual que el PC: cualquier carpeta cNN dentro de fighter/<luchador>/ (model, motion, ...)

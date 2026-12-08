@@ -175,7 +175,7 @@ static int hit_en(int px, int py, int kind) {
 }
 
 // ------------------------------------------------------------------ estado UI
-enum Pantalla { P_PERSONAJES, P_MODS, P_PERFILES, P_PLUGINS, P_CHAR, P_SLOT };
+enum Pantalla { P_PERSONAJES, P_MODS, P_PERFILES, P_PLUGINS, P_CHAR, P_SLOT, P_EFECTOS };
 static int g_tab = 0;
 static Pantalla g_pant = P_PERSONAJES;
 static int g_sel = 0;
@@ -428,13 +428,54 @@ static SDL_Texture* retrato_de(const string& pj) {
     auto it = g_retr.find(pj);
     if (it != g_retr.end()) return it->second;
     SDL_Texture* t = nullptr; int w = 0, h = 0;
-    const char* ext[] = {".png", ".jpg", ".jpeg", nullptr};
+    const char* ext[] = {".png", ".jpg", ".jpeg", ".gif", nullptr};
     for (int e = 0; ext[e] && !t; e++) {
         string p = string(ROOT) + "switch/UltimateModChanger/retratos/" + pj + ext[e];
         if (existe(p)) t = cargar_img(p.c_str(), &w, &h);
     }
     g_retr[pj] = t; g_retr_sz[pj] = {w, h};
     return t;
+}
+
+// animacion del personaje SELECCIONADO (si hay un .gif en retratos/). Solo 1 a la vez.
+#if defined(SDL_IMAGE_VERSION_ATLEAST) && SDL_IMAGE_VERSION_ATLEAST(2, 6, 0)
+  #define TIENE_ANIM 1
+#else
+  #define TIENE_ANIM 0
+#endif
+static string g_anim_key = "\x01";
+static vector<SDL_Texture*> g_anim_fr;
+static vector<int> g_anim_dl;
+static int g_anim_w = 0, g_anim_h = 0;
+static void cargar_anim(const string& pj) {
+    if (pj == g_anim_key) return;
+    for (auto t : g_anim_fr) if (t) SDL_DestroyTexture(t);
+    g_anim_fr.clear(); g_anim_dl.clear(); g_anim_w = g_anim_h = 0; g_anim_key = pj;
+#if TIENE_ANIM
+    if (pj.empty()) return;
+    string p = string(ROOT) + "switch/UltimateModChanger/retratos/" + pj + ".gif";
+    if (!existe(p)) return;
+    IMG_Animation* a = IMG_LoadAnimation(p.c_str());
+    if (!a) return;
+    if (a->count > 1) {
+        g_anim_w = a->w; g_anim_h = a->h;
+        for (int i = 0; i < a->count; i++) {
+            SDL_Texture* t = a->frames[i] ? SDL_CreateTextureFromSurface(ren, a->frames[i]) : nullptr;
+            g_anim_fr.push_back(t);
+            g_anim_dl.push_back((a->delays && a->delays[i] > 0) ? std::max(20, a->delays[i]) : 80);
+        }
+    }
+    IMG_FreeAnimation(a);
+#endif
+}
+static SDL_Texture* anim_frame_actual(int* w, int* h) {
+    if (g_anim_fr.size() < 2) return nullptr;
+    int total = 0; for (int d : g_anim_dl) total += d;
+    if (total <= 0) return nullptr;
+    int t = (int)(SDL_GetTicks() % total), acc = 0, idx = 0;
+    for (size_t i = 0; i < g_anim_dl.size(); i++) { acc += g_anim_dl[i]; if (t < acc) { idx = (int)i; break; } }
+    if (w) *w = g_anim_w; if (h) *h = g_anim_h;
+    return g_anim_fr[idx];
 }
 
 // arma un set aleatorio de mods sin choques
@@ -462,6 +503,7 @@ static void pant_personajes() {
     int n = (int)g_pjs_f.size();
     if (g_sel >= n) g_sel = n ? n - 1 : 0;
     if (g_sel < 0) g_sel = 0;
+    cargar_anim(n ? g_pjs_f[g_sel] : string());   // anima solo el seleccionado
     int selrow = g_sel / GCOLS, maxrow = (n + GCOLS - 1) / GCOLS;
     if (selrow < g_scroll) g_scroll = selrow;
     if (selrow >= g_scroll + GROWS) g_scroll = selrow - GROWS + 1;
@@ -489,12 +531,12 @@ static void pant_personajes() {
         int bxp = x + 14 + GSK / 2, byp = y + 16;
         para(bxp, byp, 52, 52, 8, sel ? Col{0x11, 0x13, 0x1a, 255} : Col{0x0e, 0x10, 0x16, 255});
         string nom = nombre_pj(pj);
-        SDL_Texture* rt = retrato_de(pj);
-        if (rt) {
-            SDL_Point sz = g_retr_sz[pj];
-            int side = std::min(sz.x, sz.y);
-            if (side < 1) side = 1;
-            SDL_Rect src{(sz.x - side) / 2, (sz.y - side) / 2, side, side};   // recorte cuadrado al centro
+        int rw = 0, rh = 0;
+        SDL_Texture* rt = sel ? anim_frame_actual(&rw, &rh) : nullptr;   // gif animado solo en el seleccionado
+        if (!rt) { rt = retrato_de(pj); if (rt) { SDL_Point sz = g_retr_sz[pj]; rw = sz.x; rh = sz.y; } }
+        if (rt && rw > 0 && rh > 0) {
+            int side = std::min(rw, rh); if (side < 1) side = 1;
+            SDL_Rect src{(rw - side) / 2, (rh - side) / 2, side, side};   // recorte cuadrado al centro
             SDL_Rect dst{bxp + 4, byp + 4, 44, 44};
             SDL_RenderCopy(ren, rt, &src, &dst);
         } else {
@@ -605,9 +647,54 @@ static void pant_char() {
         }
         hit(24, y, barw, 42, HK_ROW, s);
     }
+    // fila extra: EFECTOS (one slot effect) del personaje
+    {
+        int s = 8; bool sel = s == g_sel; int y = y0 + s * 46;
+        if (sel) { sombra(24, y, barw, 42, 11); para_grad(24, y, barw, 42, 11, C_SEL_A, C_SEL_B);
+                   para_borde(24, y, barw, 42, 11, C_ORO); para(16, y, 10, 42, 6, C_ORO); }
+        else para(24, y, barw, 42, 11, C_PANEL2);
+        para(44, y + 7, 70, 28, 7, {0x8a, 0x5f, 0xd3, 255});   // chip FX (morado)
+        texto(f_med, "FX", 82, y + 11, {0x11, 0x13, 0x1a, 255}, 1);
+        int nef = 0, tot = 0;
+        for (size_t i = 0; i < mods.size(); i++) if (mods[i].efectos.count(g_pj_actual)) {
+            tot++; if (marcados.count((int)i)) nef++;
+        }
+        char t[80]; snprintf(t, sizeof t, "Efectos  (%d activos de %d)", nef, tot);
+        texto(f_med, t, 124, y + 9, sel ? C_TXT : (nef > 0 ? C_VERDE : C_SUAVE), 0);
+        hit(24, y, barw, 42, HK_ROW, s);
+    }
     auto& vs = occ[{g_pj_actual, g_sel}];
-    dibujar_preview(1000, y0, 246, 320, vs.empty() ? string() : mods[vs[0]].nombre);
-    dibujar_footer("A: elegir mod del slot     Y: dejar original     B: volver");
+    dibujar_preview(1000, y0, 246, 320, (g_sel < 8 && !vs.empty()) ? mods[vs[0]].nombre : string());
+    dibujar_footer("A: elegir mod / efectos del personaje     Y: dejar original     B: volver");
+}
+
+static vector<int> efectos_de(const string& pj) {
+    vector<int> v;
+    for (size_t i = 0; i < mods.size(); i++) if (mods[i].efectos.count(pj)) v.push_back((int)i);
+    return v;
+}
+
+static void pant_efectos() {
+    auto ef = efectos_de(g_pj_actual);
+    int total = (int)ef.size();
+    asegurar_visible(total);
+    texto(f_med, nombre_pj(g_pj_actual) + "  -  efectos (one slot effect)", 30, Y_LISTA - 2, C_ORO, 0);
+    int fv = filas_visibles() - 1, base = Y_LISTA + 36, barw = 946;
+    if (total == 0)
+        texto(f_med, "No tienes mods de efectos para este personaje.", 40, base + 10, C_SUAVE, 0);
+    for (int i = 0; i < fv && g_scroll + i < total; i++) {
+        int idx = g_scroll + i; bool sel = idx == g_sel; int mi = ef[idx]; bool on = marcados.count(mi);
+        int y = base + i * FILA;
+        if (sel) { sombra(24, y, barw, FILA - 2, 9); para_grad(24, y, barw, FILA - 2, 9, C_SEL_A, C_SEL_B);
+                   para_borde(24, y, barw, FILA - 2, 9, C_ORO); para(16, y, 10, FILA - 2, 6, C_ORO); }
+        else para(24, y, barw, FILA - 2, 9, idx % 2 ? C_PAR : C_PANEL);
+        texto(f_med, on ? "[x]" : "[ ]", 40, y + 9, on ? C_VERDE : C_SUAVE, 0);
+        texto(f_med, recorta(f_med, mods[mi].nombre, barw - 120), 90, y + 9, sel ? C_TXT : (on ? C_VERDE : C_TXT), 0);
+        hit(24, y, barw, FILA - 2, HK_ROW, idx);
+    }
+    scrollbar(total);
+    dibujar_preview(1000, base, 246, 320, (total > 0 && g_sel < total) ? mods[ef[g_sel]].nombre : string());
+    dibujar_footer("A: prender/apagar efecto     B: volver");
 }
 
 static void pant_slot() {
@@ -697,8 +784,9 @@ static int lista_total() {
         case P_PERSONAJES: rebuild_pjs_f(); return (int)g_pjs_f.size();
         case P_MODS: recalcular_mods_lista(); return (int)g_lista_mods.size();
         case P_PERFILES: return (int)workspaces.size();
-        case P_CHAR: return 8;
+        case P_CHAR: return 9;   // 8 slots + fila de efectos
         case P_SLOT: { int n = 0; for (auto& m : mods) if (m.slots.count({g_pj_actual, g_slot_actual})) n++; return n + 1; }
+        case P_EFECTOS: return (int)efectos_de(g_pj_actual).size();
         default: return 0;
     }
 }
@@ -716,7 +804,15 @@ static void activar_fila(int idx) {
     } else if (g_pant == P_PERFILES) {
         if (idx < (int)workspaces.size()) { cargar_ws(workspaces[idx].first); avisar("Editando '" + ws_editando + "'."); }
     } else if (g_pant == P_CHAR) {
-        g_slot_actual = idx; g_pant = P_SLOT; g_sel = 0; g_scroll = 0;
+        if (idx == 8) { g_pant = P_EFECTOS; g_sel = 0; g_scroll = 0; }
+        else { g_slot_actual = idx; g_pant = P_SLOT; g_sel = 0; g_scroll = 0; }
+    } else if (g_pant == P_EFECTOS) {
+        auto ef = efectos_de(g_pj_actual);
+        if (idx < (int)ef.size()) {
+            int mi = ef[idx];
+            if (marcados.count(mi)) marcados.erase(mi); else marcados.insert(mi);
+            cambios = true;
+        }
     } else if (g_pant == P_SLOT) {
         elegir_mod_slot(idx);
     }
@@ -771,6 +867,7 @@ static void render() {
         case P_PLUGINS: pant_plugins(); break;
         case P_CHAR: pant_char(); break;
         case P_SLOT: pant_slot(); break;
+        case P_EFECTOS: pant_efectos(); break;
     }
     SDL_RenderPresent(ren);
 }
@@ -854,6 +951,7 @@ int main(int, char**) {
         if (kd & HidNpadButton_B) {
             if (g_pant == P_SLOT) { g_pant = P_CHAR; g_sel = g_slot_actual; g_scroll = 0; }
             else if (g_pant == P_CHAR) { g_pant = P_PERSONAJES; g_tab = 0; g_sel = g_pj_idx; g_scroll = 0; }
+            else if (g_pant == P_EFECTOS) { g_pant = P_CHAR; g_sel = 8; g_scroll = 0; }
             g_dirty = true;
         }
         if (kd & HidNpadButton_X) {
@@ -914,7 +1012,9 @@ int main(int, char**) {
         }
 
         asegurar_visible(lista_total());
+        bool animando = (g_pant == P_PERSONAJES && g_anim_fr.size() >= 2);
         if (g_dirty) { render(); g_dirty = false; }
+        else if (animando) { render(); svcSleepThread(70000000ULL); }  // ~14 fps para el gif del seleccionado
         else svcSleepThread(16000000ULL);
     }
 
