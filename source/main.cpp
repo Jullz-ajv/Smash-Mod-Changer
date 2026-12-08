@@ -11,29 +11,102 @@
 
 // ------------------------------------------------------------------ tema (igual al PC)
 struct Col { Uint8 r, g, b, a; };
-static const Col C_FONDO = {0x15, 0x17, 0x20, 255};
-static const Col C_PANEL = {0x20, 0x23, 0x30, 255};
-static const Col C_PANEL2 = {0x29, 0x2e, 0x3d, 255};
-static const Col C_PAR = {0x24, 0x28, 0x35, 255};
-static const Col C_SELF = {0xaa, 0x34, 0x30, 255};   // seleccion (rojo)
-static const Col C_SEL_A = {0xbc, 0x46, 0x40, 255};  // degradado seleccion (arriba, mas suave)
-static const Col C_SEL_B = {0x76, 0x29, 0x26, 255};  // degradado seleccion (abajo)
-static const Col C_ORO = {0xf0, 0xbe, 0x50, 255};
-static const Col C_ORO2 = {0xd2, 0x95, 0x2e, 255};   // oro oscuro (degradados)
-static const Col C_TXT = {0xec, 0xed, 0xf3, 255};
-static const Col C_SUAVE = {0xa6, 0xac, 0xbe, 255};
-static const Col C_VERDE = {0x73, 0xd2, 0x97, 255};
-static const Col C_ROJO = {0xf2, 0x76, 0x6e, 255};
+// --- paleta estilo Smash (rojo / carbon / blanco) ---
+static const Col C_FONDO = {0x12, 0x0b, 0x0e, 255};
+static const Col C_PANEL = {0x1c, 0x17, 0x1c, 255};
+static const Col C_PANEL2 = {0x26, 0x1f, 0x25, 255};
+static const Col C_PAR = {0x20, 0x1a, 0x1f, 255};
+static const Col C_SELF = {0xe0, 0x33, 0x2b, 255};   // rojo Smash
+static const Col C_SEL_A = {0xe0, 0x33, 0x2b, 255};  // degradado seleccion (arriba)
+static const Col C_SEL_B = {0x7e, 0x18, 0x15, 255};  // degradado seleccion (abajo)
+static const Col C_ORO = {0xf7, 0xc3, 0x4a, 255};    // acentos
+static const Col C_ORO2 = {0xd2, 0x95, 0x2e, 255};
+static const Col C_TXT = {0xf4, 0xf5, 0xf8, 255};
+static const Col C_SUAVE = {0x90, 0x8a, 0x92, 255};
+static const Col C_VERDE = {0x6f, 0xe0, 0x9b, 255};
+static const Col C_ROJO = {0xff, 0x5a, 0x50, 255};
 static const Col C_CIAN = {0x7d, 0xb8, 0xff, 255};
-static const Col C_BORDE = {0x37, 0x3d, 0x52, 255};
-static const Col C_HEADER = {0xa6, 0x24, 0x20, 255};
+static const Col C_BORDE = {0x3a, 0x33, 0x39, 255};
+static const Col C_HEADER = {0x9e, 0x20, 0x1b, 255};
+static const Col C_HEADER2 = {0x4a, 0x0f, 0x0e, 255};
+static const Col C_REDGLOW = {0xff, 0x3a, 0x2e, 255};
+
+// ------------------------------------------------------------------ idioma (ES / EN)
+enum { L_ES = 0, L_EN = 1 };
+static int g_idioma = L_ES;
+enum TxtId {
+    S_BY, S_PROFILE, S_TAB1, S_TAB2, S_TAB3, S_TAB4, S_SAVE, S_OPEN,
+    S_GAMEORIG, S_CLASH, S_PREVIEW, S_NOPREVIEW, S_ORIGSLOT, S_ALLSLOTS, S_ONLY, S_NOEFFECTS,
+    S_FOOT_GRID, S_FOOT_CHAR, S_FOOT_SLOT, S_FOOT_EFFECTS, S_FOOT_PROFILES, S_PICKMOD, S_EFFTITLE,
+    S_ONLINEMODE, S_CLEANPLUG, S_BADFILES, S_REMOVE, S_MODE_OFF, S_MODE_NEXT,
+    S_NOCONFIG1, S_NOCONFIG2, S_QUIT, S_SHOWALL, S_ONLYACTIVE, S_FOOT_MODS,
+    S_LOADEDBY, S_EDITING, S_MODSWORD, S_FXCOUNT, S_CYANCLUE, S_COUNT
+};
+static const char* STR[S_COUNT][2] = {
+    /*BY*/        {"by Jullz", "by Jullz"},
+    /*PROFILE*/   {"Perfil: ", "Profile: "},
+    /*TAB1*/      {"PERSONAJES", "CHARACTERS"},
+    /*TAB2*/      {"TODOS LOS MODS", "ALL MODS"},
+    /*TAB3*/      {"PERFILES", "PROFILES"},
+    /*TAB4*/      {"PLUGINS", "PLUGINS"},
+    /*SAVE*/      {"GUARDAR", "SAVE"},
+    /*OPEN*/      {"ABRIR SMASH", "OPEN SMASH"},
+    /*GAMEORIG*/  {"(original del juego)", "(game original)"},
+    /*CLASH*/     {"CHOQUE", "CLASH"},
+    /*PREVIEW*/   {"VISTA PREVIA", "PREVIEW"},
+    /*NOPREVIEW*/ {"(sin preview)", "(no preview)"},
+    /*ORIGSLOT*/  {"(slot original)", "(original slot)"},
+    /*ALLSLOTS*/  {"todos los slots", "all slots"},
+    /*ONLY*/      {"solo ", "only "},
+    /*NOEFFECTS*/ {"No tienes mods de efectos para este personaje.", "No effect mods for this character."},
+    /*FOOT_GRID*/ {"A  abrir      Y  random      X  filtro      ZL/ZR  pestanas      L/R  usuario      +  guardar",
+                   "A  open      Y  random      X  filter      ZL/ZR  tabs      L/R  user      +  save"},
+    /*FOOT_CHAR*/ {"A  elegir mod / efectos      Y  dejar original      B  volver",
+                   "A  pick mod / effects      Y  keep original      B  back"},
+    /*FOOT_SLOT*/ {"A  poner este      Y  dejarlo SOLO en este slot      B  volver",
+                   "A  set this      Y  keep it ONLY on this slot      B  back"},
+    /*FOOT_EFFECTS*/ {"A  prender/apagar efecto      B  volver", "A  toggle effect      B  back"},
+    /*FOOT_PROFILES*/{"A  editar perfil      Y  editar y que Smash lo cargue      B  volver",
+                      "A  edit profile      Y  edit and make Smash load it      B  back"},
+    /*PICKMOD*/   {"elige un mod", "pick a mod"},
+    /*EFFTITLE*/  {"efectos (one slot effect)", "effects (one slot effect)"},
+    /*ONLINEMODE*/{"Modo online actual: ", "Current online mode: "},
+    /*CLEANPLUG*/ {"Carpeta de plugins limpia.", "Plugins folder is clean."},
+    /*BADFILES*/  {"Archivos que pueden botar el juego:", "Files that may crash the game:"},
+    /*REMOVE*/    {"Sacar los problemas", "Remove the problems"},
+    /*MODE_OFF*/  {"Modo ONLINE OFICIAL", "OFFICIAL ONLINE mode"},
+    /*MODE_NEXT*/ {"Modo NEXTENDO", "NEXTENDO mode"},
+    /*NOCONFIG1*/ {"No encontre la configuracion de ARCropolis en la SD.", "ARCropolis config not found on the SD."},
+    /*NOCONFIG2*/ {"Abre Smash una vez con mods para que se cree, y vuelve a entrar.",
+                   "Open Smash once with mods so it gets created, then come back."},
+    /*QUIT*/      {"+ para salir", "+ to quit"},
+    /*SHOWALL*/   {"ver todos", "show all"},
+    /*ONLYACTIVE*/{"solo activos", "active only"},
+    /*FOOT_MODS*/ {"A  prender/apagar      X  ", "A  toggle      X  "},
+    /*LOADEDBY*/  {"lo carga Smash", "loaded by Smash"},
+    /*EDITING*/   {"editando", "editing"},
+    /*MODSWORD*/  {"mods", "mods"},
+    /*FXCOUNT*/   {"Efectos", "Effects"},
+    /*CYANCLUE*/  {"(cian = slot especifico)", "(cyan = specific slot)"},
+};
+static const char* T(int id) { return STR[id][g_idioma]; }
+static string Ts(int id) { return string(T(id)); }
+static void cargar_idioma() {
+    string s = leer(string(ROOT) + "switch/UltimateModChanger/idioma.txt");
+    g_idioma = (s.find("en") != string::npos) ? L_EN : L_ES;
+}
+static void guardar_idioma() {
+    mkdirs(string(ROOT) + "switch/UltimateModChanger");
+    escribir(string(ROOT) + "switch/UltimateModChanger/idioma.txt", g_idioma == L_EN ? "en" : "es");
+}
 
 static const int W = 1280, H = 720;
 
 static SDL_Renderer* ren = nullptr;
-static TTF_Font* f_big = nullptr;    // titulo
-static TTF_Font* f_med = nullptr;    // normal
-static TTF_Font* f_sml = nullptr;    // chico
+static TTF_Font* f_big = nullptr;    // titulo (Bebas)
+static TTF_Font* f_tab = nullptr;    // tabs / nombres grandes (Bebas)
+static TTF_Font* f_med = nullptr;    // normal (Saira)
+static TTF_Font* f_sml = nullptr;    // chico (Saira)
 static SDL_Texture* g_fondo = nullptr; static int g_fondo_w = 0, g_fondo_h = 0;
 static SDL_Texture* g_logo = nullptr;  static int g_logo_w = 0, g_logo_h = 0;
 static bool g_dirty = true;
@@ -104,6 +177,15 @@ static void sombra(int x, int y, int w, int h, int sk) {
     para(x + 1, y + 2, w, h, sk, {0, 0, 0, 30});
     SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
 }
+// brillo (halo) alrededor de algo seleccionado: varios paralelogramos expandidos
+static void glow(int x, int y, int w, int h, int sk, Col c) {
+    SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
+    for (int i = 6; i >= 1; i--) {
+        Uint8 a = (Uint8)(60 / i);
+        para(x - i, y - i, w + i * 2, h + i * 2, sk, {c.r, c.g, c.b, a});
+    }
+    SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
+}
 
 // cache de texturas de texto
 struct TKey { TTF_Font* f; Uint32 col; string s;
@@ -163,7 +245,7 @@ static string recorta(TTF_Font* f, const string& s, int maxw) {
 struct Hit { SDL_Rect r; int kind; int data; };
 static std::vector<Hit> g_hits;
 enum { HK_TAB = 1, HK_ROW, HK_BTN };
-enum { BTN_GUARDAR = 1, BTN_SMASH, BTN_USER_PREV, BTN_USER_NEXT, BTN_NINTENDO, BTN_NEXTENDO, BTN_SACAR };
+enum { BTN_GUARDAR = 1, BTN_SMASH, BTN_USER_PREV, BTN_USER_NEXT, BTN_NINTENDO, BTN_NEXTENDO, BTN_SACAR, BTN_LANG_ES, BTN_LANG_EN };
 static void hit(int x, int y, int w, int h, int kind, int data) { g_hits.push_back({{x, y, w, h}, kind, data}); }
 static int hit_en(int px, int py, int kind) {
     for (int i = (int)g_hits.size() - 1; i >= 0; i--)
@@ -212,9 +294,9 @@ static void recalcular_mods_lista() {
 }
 
 // ------------------------------------------------------------------ geometria
-static const int Y_HEADER = 72, Y_STATUS = Y_HEADER + 36, Y_TABS = Y_STATUS + 40;
-static const int Y_LISTA = Y_TABS + 46, FILA = 40;
-static const int Y_FOOT = H - 46;
+static const int Y_HEADER = 86, Y_TABS = Y_HEADER + 12;
+static const int Y_LISTA = Y_TABS + 50, FILA = 40;
+static const int Y_FOOT = H - 44;
 static int filas_visibles() { return (Y_FOOT - 8 - Y_LISTA) / FILA; }
 
 static void asegurar_visible(int n) {
@@ -244,86 +326,75 @@ static string slots_txt(const Mod& m, const string& solo = "") {
 
 // ------------------------------------------------------------------ piezas de UI
 static void dibujar_header() {
-    // foto de fondo (recorte superior, oscurecida y con tinte rojo) o degradado si no hay
-    if (g_fondo) {
-        SDL_Rect src{0, (int)(g_fondo_h * 0.18), g_fondo_w, (int)(g_fondo_h * 0.22)};
-        SDL_Rect dst{0, 0, W, Y_HEADER};
-        SDL_SetTextureColorMod(g_fondo, 150, 66, 60);   // oscurecer + tinte rojo
-        SDL_RenderCopy(ren, g_fondo, &src, &dst);
-    } else {
-        SDL_SetRenderDrawColor(ren, C_HEADER.r, C_HEADER.g, C_HEADER.b, 255);
-        SDL_Rect hr{0, 0, W, Y_HEADER}; SDL_RenderFillRect(ren, &hr);
-    }
-    // velo oscuro a la izquierda para que el texto se lea
+    // banda roja angular
+    para_grad(0, 0, W + 30, Y_HEADER, 0, C_HEADER, C_HEADER2);
+    // textura diagonal muy sutil
     SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
-    for (int x = 0; x < (int)(W * 0.7); x++) {
-        double t = (double)x / (W * 0.7);
-        Uint8 a = (Uint8)(170 * (1 - t));
-        SDL_SetRenderDrawColor(ren, C_FONDO.r, C_FONDO.g, C_FONDO.b, a);
-        SDL_RenderDrawLine(ren, x, 0, x, Y_HEADER);
-    }
+    SDL_SetRenderDrawColor(ren, 255, 255, 255, 10);
+    for (int i = -Y_HEADER; i < W; i += 24) SDL_RenderDrawLine(ren, i, 0, i + Y_HEADER, Y_HEADER);
+    // linea brillante inferior
+    SDL_SetRenderDrawColor(ren, C_REDGLOW.r, C_REDGLOW.g, C_REDGLOW.b, 255);
+    SDL_Rect gl{0, Y_HEADER - 5, W, 5}; SDL_RenderFillRect(ren, &gl);
     SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
-    // logo de Smash
-    int lx = 20, lsz = 48;
-    if (g_logo) { SDL_Rect d{lx, (Y_HEADER - lsz) / 2, lsz, lsz}; SDL_RenderCopy(ren, g_logo, nullptr, &d); }
-    int tx = lx + (g_logo ? lsz + 14 : 0);
-    texto(f_big, "ULTIMATE MOD CHANGER", tx, 14, C_TXT, 0);
-    int tw = ancho_texto(f_big, "ULTIMATE MOD CHANGER");
-    texto(f_med, "by Jullz", tx, 46, C_ORO, 0);
-    (void)tw;
-    SDL_SetRenderDrawColor(ren, C_ORO.r, C_ORO.g, C_ORO.b, 255);
-    SDL_RenderDrawLine(ren, 0, Y_HEADER, W, Y_HEADER);
+    // emblema
+    int lsz = 50;
+    if (g_logo) { SDL_Rect d{18, (Y_HEADER - 10 - lsz) / 2 + 4, lsz, lsz}; SDL_RenderCopy(ren, g_logo, nullptr, &d); }
+    int tx = 18 + (g_logo ? lsz + 16 : 0);
+    texto(f_big, "ULTIMATE MOD CHANGER", tx, 8, C_TXT, 0);
+    texto(f_med, T(S_BY), tx + 2, 54, {0xff, 0xd9, 0xc9, 255}, 0);
+    // pildora de idioma ES / EN
+    int py = 16, ph = 32, px = W - 24, pw = 50;
+    { px -= pw; bool on = g_idioma == L_EN;
+      if (on) para(px, py, pw, ph, 8, C_TXT); else { para(px, py, pw, ph, 8, {0, 0, 0, 90}); para_borde(px, py, pw, ph, 8, {255, 255, 255, 130}); }
+      texto(f_tab, "EN", px + (pw + 8) / 2, py + 4, on ? Col{0x24, 0x08, 0x08, 255} : C_TXT, 1);
+      hit(px, py, pw + 8, ph, HK_BTN, BTN_LANG_EN); px -= 6; }
+    { px -= pw; bool on = g_idioma == L_ES;
+      if (on) para(px, py, pw, ph, 8, C_TXT); else { para(px, py, pw, ph, 8, {0, 0, 0, 90}); para_borde(px, py, pw, ph, 8, {255, 255, 255, 130}); }
+      texto(f_tab, "ES", px + (pw + 8) / 2, py + 4, on ? Col{0x24, 0x08, 0x08, 255} : C_TXT, 1);
+      hit(px, py, pw + 8, ph, HK_BTN, BTN_LANG_ES); }
+    // usuario actual
+    if (!usuarios.empty())
+        texto(f_med, recorta(f_med, Ts(S_PROFILE) + usuarios[u_sel].nombre, 440), W - 24, 56, {0xff, 0xcf, 0xc2, 255}, 2);
 }
 
-static void dibujar_status() {
-    int y = Y_HEADER + 8;
-    if (usuarios.empty()) return;
-    rbox(16, y, 34, 26, 6, C_PANEL2);
-    texto(f_med, "L", 33, y + 2, C_SUAVE, 1);
-    hit(16, y, 34, 26, HK_BTN, BTN_USER_PREV);
-    string u = usuarios[u_sel].nombre;
-    texto(f_med, recorta(f_med, u, 360), 58, y + 2, C_CIAN, 0);
-    int uw = std::min(360, ancho_texto(f_med, u));
-    rbox(58 + uw + 10, y, 34, 26, 6, C_PANEL2);
-    texto(f_med, "R", 58 + uw + 27, y + 2, C_SUAVE, 1);
-    hit(58 + uw + 10, y, 34, 26, HK_BTN, BTN_USER_NEXT);
-    string ed = "Editando: " + ws_editando + (cambios ? " *" : "");
-    texto(f_med, ed, 660, y + 2, cambios ? C_ROJO : C_TXT, 1);
-    string ac = "Smash carga: " + ws_activo;
-    texto(f_med, ac, W - 20, y + 2, C_VERDE, 2);
-}
+static void dibujar_status() {}   // integrado en el header
 
-static const int SK = 12;   // inclinacion comun
+static const int SK = 14;   // inclinacion comun
 static void dibujar_tabs() {
-    int x = 16, H34 = 34;
+    int x = 16, HT = 38;
     for (int i = 0; i < NTABS; i++) {
-        int tw = ancho_texto(f_med, TABS[i]) + 30;
+        const char* lab = T(S_TAB1 + i);
+        int tw = ancho_texto(f_tab, lab) + 34;
         bool act = (g_pant <= P_PLUGINS) ? (g_tab == i) : (i == 0);
         if (act) {
-            para_grad(x, Y_TABS, tw, H34, SK, C_ORO, C_ORO2);
-            texto(f_med, TABS[i], x + SK + 12, Y_TABS + 5, {0x20, 0x14, 0x08, 255}, 0);
+            glow(x, Y_TABS, tw, HT, SK, C_SELF);
+            para_grad(x, Y_TABS, tw, HT, SK, C_SELF, C_SEL_B);
+            texto(f_tab, lab, x + SK + 14, Y_TABS + 6, C_TXT, 0);
+            SDL_SetRenderDrawColor(ren, C_ORO.r, C_ORO.g, C_ORO.b, 255);
+            SDL_RenderDrawLine(ren, x + 6, Y_TABS + HT - 2, x + tw + SK - 8, Y_TABS + HT - 2);
+            SDL_RenderDrawLine(ren, x + 6, Y_TABS + HT - 1, x + tw + SK - 8, Y_TABS + HT - 1);
         } else {
-            para(x, Y_TABS, tw, H34, SK, C_PANEL);
-            para_borde(x, Y_TABS, tw, H34, SK, C_BORDE);
-            texto(f_med, TABS[i], x + SK + 12, Y_TABS + 5, C_SUAVE, 0);
+            para(x, Y_TABS, tw, HT, SK, C_PANEL);
+            para_borde(x, Y_TABS, tw, HT, SK, C_BORDE);
+            texto(f_tab, lab, x + SK + 14, Y_TABS + 6, C_SUAVE, 0);
         }
-        hit(x, Y_TABS, tw + SK, H34, HK_TAB, i);
-        x += tw + SK + 6;
+        hit(x, Y_TABS, tw + SK, HT, HK_TAB, i);
+        x += tw + SK + 8;
     }
     int bx = W - 16;
-    const char* b2 = "Abrir Smash";
-    int w2 = ancho_texto(f_med, b2) + 30;
-    bx -= w2 + SK; para(bx, Y_TABS, w2, H34, SK, C_PANEL2); para_borde(bx, Y_TABS, w2, H34, SK, C_BORDE);
-    texto(f_med, b2, bx + SK + 12, Y_TABS + 5, C_TXT, 0);
-    hit(bx, Y_TABS, w2 + SK, H34, HK_BTN, BTN_SMASH);
+    const char* b2 = T(S_OPEN);
+    int w2 = ancho_texto(f_tab, b2) + 30;
+    bx -= w2 + SK; para(bx, Y_TABS, w2, HT, SK, C_PANEL2); para_borde(bx, Y_TABS, w2, HT, SK, C_BORDE);
+    texto(f_tab, b2, bx + SK + 12, Y_TABS + 6, C_TXT, 0);
+    hit(bx, Y_TABS, w2 + SK, HT, HK_BTN, BTN_SMASH);
     bx -= 10;
-    const char* b1 = "Guardar";
-    int w1 = ancho_texto(f_med, b1) + 30;
+    const char* b1 = T(S_SAVE);
+    int w1 = ancho_texto(f_tab, b1) + 30;
     bx -= w1 + SK;
-    if (cambios) para_grad(bx, Y_TABS, w1, H34, SK, {0xd0, 0x3a, 0x34, 255}, {0x8c, 0x22, 0x1e, 255});
-    else { para(bx, Y_TABS, w1, H34, SK, C_PANEL2); para_borde(bx, Y_TABS, w1, H34, SK, C_BORDE); }
-    texto(f_med, b1, bx + SK + 12, Y_TABS + 5, C_TXT, 0);
-    hit(bx, Y_TABS, w1 + SK, H34, HK_BTN, BTN_GUARDAR);
+    if (cambios) { glow(bx, Y_TABS, w1, HT, SK, C_SELF); para_grad(bx, Y_TABS, w1, HT, SK, C_SELF, C_SEL_B); }
+    else { para(bx, Y_TABS, w1, HT, SK, C_PANEL2); para_borde(bx, Y_TABS, w1, HT, SK, C_BORDE); }
+    texto(f_tab, b1, bx + SK + 12, Y_TABS + 6, C_TXT, 0);
+    hit(bx, Y_TABS, w1 + SK, HT, HK_BTN, BTN_GUARDAR);
 }
 
 static void panel_lista() { rbox(12, Y_LISTA - 6, W - 24, Y_FOOT - Y_LISTA, 10, C_PANEL); }
@@ -366,7 +437,8 @@ static const Col CHIP[8] = {{0x6f,0xb2,0xff,255},{0x9a,0xa0,0xb5,255},{0xc9,0x6f
 
 // filtro de la grilla de personajes
 static int g_filtro = 0;
-static const char* FILTRO_TXT[] = {"todos", "con choque", "con mods", "sin mods"};
+static const char* FILTRO_TXT[4][2] = {
+    {"todos", "all"}, {"con choque", "clashing"}, {"con mods", "with mods"}, {"sin mods", "no mods"}};
 static vector<string> g_pjs_f;
 static int g_pj_idx = 0;  // para volver al mismo personaje con B
 static void rebuild_pjs_f() {
@@ -405,7 +477,7 @@ static void dibujar_preview(int x, int y, int w, int h, const string& mod) {
     sombra(x, y, w, h, 0);
     rbox(x, y, w, h, 12, C_PANEL2);
     rborde(x, y, w, h, 12, C_ORO);
-    texto(f_med, "VISTA PREVIA", x + w / 2, y + 10, C_ORO, 1);
+    texto(f_med, T(S_PREVIEW), x + w / 2, y + 10, C_ORO, 1);
     int bw = w - 32, bh = bw, bx = x + 16, by = y + 42;
     box(bx, by, bw, bh, {0x0e, 0x10, 0x16, 255});
     rborde(bx, by, bw, bh, 8, C_BORDE);
@@ -416,9 +488,9 @@ static void dibujar_preview(int x, int y, int w, int h, const string& mod) {
         SDL_Rect d{bx + (bw - iw) / 2, by + (bh - ih) / 2, iw, ih};
         SDL_RenderCopy(ren, t, nullptr, &d);
     } else {
-        texto(f_sml, "(sin preview)", x + w / 2, by + bh / 2 - 8, C_SUAVE, 1);
+        texto(f_sml, T(S_NOPREVIEW), x + w / 2, by + bh / 2 - 8, C_SUAVE, 1);
     }
-    texto(f_sml, mod.empty() ? "(slot original)" : recorta(f_sml, mod, w - 24), x + w / 2, by + bh + 10, C_TXT, 1);
+    texto(f_sml, mod.empty() ? Ts(S_ORIGSLOT) : recorta(f_sml, mod, w - 24), x + w / 2, by + bh + 10, C_TXT, 1);
 }
 
 // retrato por personaje: imagen que el usuario pone en sd:/switch/UltimateModChanger/retratos/<nombre>.png
@@ -496,8 +568,8 @@ static void random_loadout() {
 }
 
 // grilla de personajes (estilo CSS de Smash)
-static const int GCOLS = 6, GX = 20, GY = Y_LISTA + 6, GAPX = 12, GAPY = 10;
-static const int TILE_W = (W - 2 * GX - (GCOLS - 1) * GAPX) / GCOLS, TILE_H = 104, GSK = 16, GROWS = 4;
+static const int GCOLS = 6, GX = 20, GY = Y_LISTA + 4, GAPX = 12, GAPY = 8;
+static const int TILE_W = (W - 2 * GX - (GCOLS - 1) * GAPX) / GCOLS, TILE_H = 120, GSK = 14, GROWS = 4, NAMEBAR = 30;
 static void pant_personajes() {
     auto occ = ocupacion();
     int n = (int)g_pjs_f.size();
@@ -521,36 +593,43 @@ static void pant_personajes() {
             if (it != occ.end() && !it->second.empty()) act++;
             if (it != occ.end() && it->second.size() > 1) ch = true;
         }
-        sombra(x, y, TILE_W, TILE_H, GSK);
-        if (sel) { para_grad(x, y, TILE_W, TILE_H, GSK, C_ORO, C_ORO2);
-                   para_borde(x, y, TILE_W, TILE_H, GSK, C_TXT); }
-        else { para_grad(x, y, TILE_W, TILE_H, GSK, {0x24, 0x28, 0x3a, 255}, {0x14, 0x17, 0x22, 255});
-               para_borde(x, y, TILE_W, TILE_H, GSK, ch ? C_ROJO : C_BORDE); }
-        Col tc = sel ? Col{0x20, 0x14, 0x08, 255} : C_TXT;
-        // retrato del personaje (si hay imagen en la carpeta retratos/) o la inicial
-        int bxp = x + 14 + GSK / 2, byp = y + 16;
-        para(bxp, byp, 52, 52, 8, sel ? Col{0x11, 0x13, 0x1a, 255} : Col{0x0e, 0x10, 0x16, 255});
+        int pa_h = TILE_H - NAMEBAR;            // zona de retrato
+        if (sel) glow(x, y, TILE_W, TILE_H, GSK, C_SELF);
+        // cuerpo del tile
+        para_grad(x, y, TILE_W, TILE_H, GSK, {0x24, 0x1b, 0x20, 255}, {0x10, 0x0c, 0x10, 255});
         string nom = nombre_pj(pj);
+        // retrato (gif animado si es el seleccionado) ajustado por contain (sin cortar)
         int rw = 0, rh = 0;
-        SDL_Texture* rt = sel ? anim_frame_actual(&rw, &rh) : nullptr;   // gif animado solo en el seleccionado
+        SDL_Texture* rt = sel ? anim_frame_actual(&rw, &rh) : nullptr;
         if (!rt) { rt = retrato_de(pj); if (rt) { SDL_Point sz = g_retr_sz[pj]; rw = sz.x; rh = sz.y; } }
         if (rt && rw > 0 && rh > 0) {
-            int side = std::min(rw, rh); if (side < 1) side = 1;
-            SDL_Rect src{(rw - side) / 2, (rh - side) / 2, side, side};   // recorte cuadrado al centro
-            SDL_Rect dst{bxp + 4, byp + 4, 44, 44};
-            SDL_RenderCopy(ren, rt, &src, &dst);
+            int aw = TILE_W - 20, ah = pa_h - 6;
+            double s = std::min((double)aw / rw, (double)ah / rh);
+            int iw = (int)(rw * s), ih = (int)(rh * s);
+            SDL_Rect dst{x + GSK / 2 + (TILE_W - iw) / 2, y + (pa_h - ih) / 2, iw, ih};
+            SDL_RenderCopy(ren, rt, nullptr, &dst);
         } else {
             string ini(1, (char)toupper((unsigned char)(nom.empty() ? '?' : nom[0])));
-            texto(f_big, ini, bxp + 30, byp + 8, C_ORO, 1);
+            texto(f_big, ini, x + GSK / 2 + TILE_W / 2, y + pa_h / 2 - 26, {0x55, 0x4a, 0x52, 255}, 1);
         }
-        texto(f_med, recorta(f_med, nom, TILE_W - 90), x + 78, y + 22, tc, 0);
+        // barra de nombre (abajo)
+        int bary = y + pa_h;
+        if (sel) para_grad(x, bary, TILE_W, NAMEBAR, GSK, C_SELF, C_SEL_B);
+        else para(x, bary, TILE_W, NAMEBAR, GSK, {0x16, 0x0f, 0x13, 235});
+        texto(f_tab, recorta(f_tab, nom, TILE_W - 24), x + GSK / 2 + 10, bary + 2, C_TXT, 0);
+        // badge de slots (esquina sup-der)
+        int bw = 56;
         Col bc = ch ? C_ROJO : (act > 0 ? C_VERDE : C_SUAVE);
-        para(x + 78, y + 56, TILE_W - 98, 30, 6, sel ? Col{0x11, 0x13, 0x1a, 220} : Col{0x0e, 0x10, 0x16, 200});
-        char bb[32]; if (ch) snprintf(bb, sizeof bb, "CHOQUE"); else snprintf(bb, sizeof bb, "%d/8 slots", act);
-        texto(f_sml, bb, x + 92, y + 61, bc, 0);
+        para(x + TILE_W - bw, y + 8, bw, 24, 6, {0, 0, 0, 150});
+        char bb[16]; if (ch) snprintf(bb, sizeof bb, "%s", T(S_CLASH)); else snprintf(bb, sizeof bb, "%d/8", act);
+        texto(f_sml, bb, x + TILE_W - bw + 11, y + 10, bc, 0);
+        // marco
+        Col mc = sel ? C_TXT : (ch ? C_SELF : C_BORDE);
+        para_borde(x, y, TILE_W, TILE_H, GSK, mc);
+        if (sel) para_borde(x - 1, y - 1, TILE_W + 2, TILE_H + 2, GSK, mc);   // mas grueso
         hit(x, y, TILE_W + GSK, TILE_H, HK_ROW, idx);
     }
-    dibujar_footer(string("A: abrir   Y: random   X: filtro (") + FILTRO_TXT[g_filtro] + ")   ZL/ZR: pestanas   L/R: usuario   +: guardar");
+    dibujar_footer(Ts(S_FOOT_GRID) + "   (" + FILTRO_TXT[g_filtro][g_idioma] + ")");
 }
 
 static void pant_mods() {
@@ -572,8 +651,8 @@ static void pant_mods() {
         hit(18, y, W - 36, FILA - 2, HK_ROW, idx);
     }
     scrollbar((int)g_lista_mods.size());
-    char info[80]; snprintf(info, sizeof info, "%zu activos de %zu   (rojo = choca)", marcados.size(), mods.size());
-    dibujar_footer(string("A / toque: prender-apagar     X: ") + (g_solo_activos ? "ver todos" : "solo activos") + "     " + info);
+    char info[48]; snprintf(info, sizeof info, "%zu / %zu", marcados.size(), mods.size());
+    dibujar_footer(Ts(S_FOOT_MODS) + (g_solo_activos ? T(S_SHOWALL) : T(S_ONLYACTIVE)) + "      " + info);
 }
 
 static void pant_perfiles() {
@@ -587,14 +666,14 @@ static void pant_perfiles() {
         int y = Y_LISTA + i * FILA + 9;
         int cnt = (int)json_numeros(leer(usuarios[u_sel].carpeta + "/" + w.second)).size();
         texto(f_med, recorta(f_med, w.first, 420), 34, y, C_TXT, 0);
-        char b[40]; snprintf(b, sizeof b, "%d mods", cnt);
+        char b[40]; snprintf(b, sizeof b, "%d %s", cnt, T(S_MODSWORD));
         texto(f_med, b, 520, y, sel ? C_TXT : C_SUAVE, 0);
-        if (w.first == ws_activo) texto(f_med, "lo carga Smash", 700, y, C_VERDE, 0);
-        if (w.first == ws_editando) texto(f_med, "editando", W - 60, y, C_ORO, 2);
+        if (w.first == ws_activo) texto(f_med, T(S_LOADEDBY), 700, y, C_VERDE, 0);
+        if (w.first == ws_editando) texto(f_med, T(S_EDITING), W - 60, y, C_ORO, 2);
         hit(18, Y_LISTA + i * FILA, W - 36, FILA - 2, HK_ROW, idx);
     }
     scrollbar((int)workspaces.size());
-    dibujar_footer("A: editar este perfil     Y: editar + que Smash lo cargue     B: volver");
+    dibujar_footer(T(S_FOOT_PROFILES));
 }
 
 static void pant_plugins() {
@@ -639,11 +718,11 @@ static void pant_char() {
         para(44, y + 7, 52, 28, 7, CHIP[s]);
         texto(f_med, cs, 77, y + 11, {0x11, 0x13, 0x1a, 255}, 1);
         auto& v = occ[{g_pj_actual, s}];
-        if (v.empty()) texto(f_med, "(original del juego)", 110, y + 9, sel ? C_TXT : C_SUAVE, 0);
+        if (v.empty()) texto(f_med, T(S_GAMEORIG), 110, y + 9, sel ? C_TXT : C_SUAVE, 0);
         else if (v.size() == 1) texto(f_med, recorta(f_med, mods[v[0]].nombre, barw - 130), 110, y + 9, sel ? C_TXT : C_VERDE, 0);
         else {
             string j; for (int i : v) j += (j.empty() ? "" : " | ") + mods[i].nombre;
-            texto(f_med, "CHOQUE: " + recorta(f_med, j, barw - 200), 110, y + 9, C_ROJO, 0);
+            texto(f_med, Ts(S_CLASH) + ": " + recorta(f_med, j, barw - 200), 110, y + 9, C_ROJO, 0);
         }
         hit(24, y, barw, 42, HK_ROW, s);
     }
@@ -659,13 +738,13 @@ static void pant_char() {
         for (size_t i = 0; i < mods.size(); i++) if (mods[i].efectos.count(g_pj_actual)) {
             tot++; if (marcados.count((int)i)) nef++;
         }
-        char t[80]; snprintf(t, sizeof t, "Efectos  (%d activos de %d)", nef, tot);
-        texto(f_med, t, 124, y + 9, sel ? C_TXT : (nef > 0 ? C_VERDE : C_SUAVE), 0);
+        string tt = Ts(S_FXCOUNT) + "  (" + std::to_string(nef) + "/" + std::to_string(tot) + ")";
+        texto(f_med, tt, 124, y + 9, sel ? C_TXT : (nef > 0 ? C_VERDE : C_SUAVE), 0);
         hit(24, y, barw, 42, HK_ROW, s);
     }
     auto& vs = occ[{g_pj_actual, g_sel}];
     dibujar_preview(1000, y0, 246, 320, (g_sel < 8 && !vs.empty()) ? mods[vs[0]].nombre : string());
-    dibujar_footer("A: elegir mod / efectos del personaje     Y: dejar original     B: volver");
+    dibujar_footer(T(S_FOOT_CHAR));
 }
 
 static vector<int> efectos_de(const string& pj) {
@@ -685,7 +764,7 @@ static void pant_efectos() {
     auto ef = efectos_de(g_pj_actual);
     int total = (int)ef.size();
     asegurar_visible(total);
-    texto(f_med, nombre_pj(g_pj_actual) + "  -  efectos (one slot effect)", 30, Y_LISTA - 2, C_ORO, 0);
+    texto(f_med, nombre_pj(g_pj_actual) + "  -  " + Ts(S_EFFTITLE), 30, Y_LISTA - 2, C_ORO, 0);
     int fv = filas_visibles() - 1, base = Y_LISTA + 36, barw = 946;
     if (total == 0)
         texto(f_med, "No tienes mods de efectos para este personaje.", 40, base + 10, C_SUAVE, 0);
@@ -706,7 +785,7 @@ static void pant_efectos() {
     }
     scrollbar(total);
     dibujar_preview(1000, base, 246, 320, (total > 0 && g_sel < total) ? mods[ef[g_sel]].nombre : string());
-    dibujar_footer("A: prender/apagar efecto     B: volver   (cian = slot especifico)");
+    dibujar_footer(Ts(S_FOOT_EFFECTS) + "   " + T(S_CYANCLUE));
 }
 
 static void pant_slot() {
@@ -715,7 +794,7 @@ static void pant_slot() {
         if (mods[i].slots.count({g_pj_actual, g_slot_actual})) g_cands.push_back((int)i);
     int total = (int)g_cands.size() + 1;
     asegurar_visible(total);
-    char t[80]; snprintf(t, sizeof t, "%s  C%02d  -  elige un mod", nombre_pj(g_pj_actual).c_str(), g_slot_actual);
+    char t[96]; snprintf(t, sizeof t, "%s  C%02d  -  %s", nombre_pj(g_pj_actual).c_str(), g_slot_actual, T(S_PICKMOD));
     texto(f_med, t, 30, Y_LISTA - 2, C_ORO, 0);
     int fv = filas_visibles() - 1, base = Y_LISTA + 36, barw = 946;
     for (int i = 0; i < fv && g_scroll + i < total; i++) {
@@ -724,7 +803,7 @@ static void pant_slot() {
         if (sel) { sombra(24, y, barw, FILA - 2, 9); para_grad(24, y, barw, FILA - 2, 9, C_SEL_A, C_SEL_B);
                    para_borde(24, y, barw, FILA - 2, 9, C_ORO); para(16, y, 10, FILA - 2, 6, C_ORO); }
         else para(24, y, barw, FILA - 2, 9, idx % 2 ? C_PAR : C_PANEL);
-        if (idx == 0) texto(f_med, "(original del juego)", 40, y + 9, sel ? C_TXT : C_SUAVE, 0);
+        if (idx == 0) texto(f_med, T(S_GAMEORIG), 40, y + 9, sel ? C_TXT : C_SUAVE, 0);
         else {
             int mi = g_cands[idx - 1];
             bool on = marcados.count(mi);
@@ -737,7 +816,7 @@ static void pant_slot() {
     scrollbar(total);
     string mf = (g_sel > 0 && g_sel - 1 < (int)g_cands.size()) ? mods[g_cands[g_sel - 1]].nombre : string();
     dibujar_preview(1000, base, 246, 320, mf);
-    dibujar_footer("A: poner este     Y: dejarlo SOLO en este slot (crea copia)     B: volver");
+    dibujar_footer(T(S_FOOT_SLOT));
 }
 
 // ------------------------------------------------------------------ acciones
@@ -832,6 +911,8 @@ static void activar_fila(int idx) {
 
 static void accion_boton(int id) {
     switch (id) {
+        case BTN_LANG_ES: g_idioma = L_ES; guardar_idioma(); break;
+        case BTN_LANG_EN: g_idioma = L_EN; guardar_idioma(); break;
         case BTN_GUARDAR: guardar_ui(); break;
         case BTN_SMASH:
             if (cambios) guardar_ui();
@@ -853,15 +934,14 @@ static void accion_boton(int id) {
 }
 
 static void fondo_pantalla() {
-    grad_v(0, 0, W, H, {0x10, 0x12, 0x1b, 255}, {0x06, 0x07, 0x0b, 255});
-    // franjas diagonales rojas muy sutiles (onda Smash)
+    grad_v(0, 0, W, H, {0x14, 0x0c, 0x10, 255}, {0x05, 0x04, 0x06, 255});
     SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
-    for (int k = 0; k < 3; k++) {
-        int bx = (int)(W * (0.30 + 0.26 * k));
-        Sint16 vx[4] = {(Sint16)bx, (Sint16)(bx + 60), (Sint16)(bx + 60 + 220), (Sint16)(bx + 220)};
-        Sint16 vy[4] = {(Sint16)H, (Sint16)H, 0, 0};
-        filledPolygonRGBA(ren, vx, vy, 4, 0xb0, 0x2a, 0x26, 9);
-    }
+    // glow rojo arriba-centro (varias elipses de baja opacidad = halo suave)
+    for (int i = 0; i < 3; i++)
+        filledEllipseRGBA(ren, W / 2, (int)(H * 0.02), (int)(W * 0.44), (int)(H * 0.32), 0xe0, 0x2a, 0x24, 24);
+    // textura diagonal muy sutil
+    SDL_SetRenderDrawColor(ren, 255, 255, 255, 5);
+    for (int i = -H; i < W; i += 26) SDL_RenderDrawLine(ren, i, 0, i + H, H);
     SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
 }
 
@@ -871,7 +951,7 @@ static void render() {
     dibujar_header();
     dibujar_status();
     dibujar_tabs();
-    if (g_pant != P_PLUGINS) panel_lista();
+    if (g_pant != P_PLUGINS && g_pant != P_PERSONAJES) panel_lista();
     switch (g_pant) {
         case P_PERSONAJES: pant_personajes(); break;
         case P_MODS: pant_mods(); break;
@@ -892,11 +972,16 @@ int main(int, char**) {
     ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
     SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "1");
     IMG_Init(IMG_INIT_JPG | IMG_INIT_PNG);
-    f_big = TTF_OpenFont("romfs:/font_bold.ttf", 30);
-    f_med = TTF_OpenFont("romfs:/font_bold.ttf", 21);
-    f_sml = TTF_OpenFont("romfs:/font.ttf", 18);
-    for (TTF_Font* f : {f_big, f_med, f_sml}) if (f) {
-        TTF_SetFontHinting(f, TTF_HINTING_LIGHT);   // bordes mas suaves
+    f_big = TTF_OpenFont("romfs:/bebas.ttf", 42);   // Bebas Neue (condensada, estilo Smash)
+    f_tab = TTF_OpenFont("romfs:/bebas.ttf", 27);
+    f_med = TTF_OpenFont("romfs:/saira.ttf", 24);   // Saira Condensed (cuerpo)
+    f_sml = TTF_OpenFont("romfs:/saira.ttf", 19);
+    if (!f_big) f_big = TTF_OpenFont("romfs:/font_bold.ttf", 30);   // respaldo
+    if (!f_tab) f_tab = TTF_OpenFont("romfs:/font_bold.ttf", 24);
+    if (!f_med) f_med = TTF_OpenFont("romfs:/font_bold.ttf", 21);
+    if (!f_sml) f_sml = TTF_OpenFont("romfs:/font.ttf", 18);
+    for (TTF_Font* f : {f_big, f_tab, f_med, f_sml}) if (f) {
+        TTF_SetFontHinting(f, TTF_HINTING_LIGHT);
         TTF_SetFontKerning(f, 1);
     }
     g_fondo = cargar_img("romfs:/fondo.jpg", &g_fondo_w, &g_fondo_h);
@@ -906,6 +991,7 @@ int main(int, char**) {
     PadState pad; padInitializeDefault(&pad);
     hidInitializeTouchScreen();
     srand((unsigned)time(nullptr));
+    cargar_idioma();
 
     bool datos_ok = false;
     cargar_usuarios();
@@ -929,9 +1015,9 @@ int main(int, char**) {
 
         if (!datos_ok) {
             fondo_pantalla(); dibujar_header();
-            texto(f_med, "No encontre la configuracion de ARCropolis en la SD.", 40, 200, C_TXT, 0);
-            texto(f_med, "Abre Smash una vez con mods para que se cree, y vuelve a entrar.", 40, 244, C_SUAVE, 0);
-            texto(f_med, "+ para salir", 40, 300, C_ORO, 0);
+            texto(f_med, T(S_NOCONFIG1), 40, 200, C_TXT, 0);
+            texto(f_med, T(S_NOCONFIG2), 40, 244, C_SUAVE, 0);
+            texto(f_med, T(S_QUIT), 40, 300, C_ORO, 0);
             SDL_RenderPresent(ren);
             if (kd & HidNpadButton_Plus) break;
             svcSleepThread(60000000ULL);
@@ -990,6 +1076,7 @@ int main(int, char**) {
             if (usuarios.size() > 1) accion_boton((kd & HidNpadButton_R) ? BTN_USER_NEXT : BTN_USER_PREV);
             g_dirty = true;
         }
+        if (kd & HidNpadButton_Minus) { g_idioma = g_idioma == L_ES ? L_EN : L_ES; guardar_idioma(); g_dirty = true; }
         if (kd & HidNpadButton_Plus) { if (cambios) guardar_ui(); break; }
 
         // touch
