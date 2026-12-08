@@ -533,42 +533,64 @@ static void scrollbar(int total) {
 }
 
 // color de pastilla si 'tok' es un boton; si no, devuelve false (se dibuja como texto)
-static bool es_boton(const string& t, Col& col) {
-    if (t == "A") { col = {0x3a, 0xa0, 0x4a, 255}; return true; }   // verde
-    if (t == "B") { col = {0xc8, 0x3a, 0x33, 255}; return true; }   // rojo
-    if (t == "X") { col = {0x2f, 0x6f, 0xd0, 255}; return true; }   // azul
-    if (t == "Y") { col = {0xd8, 0x9a, 0x2a, 255}; return true; }   // amarillo
-    static const char* otros[] = {"ZL", "ZR", "L", "R", "L3", "R3", "+", "-", "ZL/ZR", "L/R", nullptr};
-    for (int i = 0; otros[i]; i++) if (t == otros[i]) { col = {0x4a, 0x44, 0x4c, 255}; return true; }
-    return false;
+// tipo de glyph del boton: -1 = no es boton; 0 = cara (circulo); 1 = gatillo/hombro
+// (cuadrado); 2 = click de stick (circulo con efecto de inercia/pulsar)
+static int tipo_boton(const string& t, Col& col) {
+    if (t == "A") { col = {0x3a, 0xa0, 0x4a, 255}; return 0; }   // verde
+    if (t == "B") { col = {0xc8, 0x3a, 0x33, 255}; return 0; }   // rojo
+    if (t == "X") { col = {0x2f, 0x6f, 0xd0, 255}; return 0; }   // azul
+    if (t == "Y") { col = {0xd8, 0x9a, 0x2a, 255}; return 0; }   // amarillo
+    if (t == "L3" || t == "R3") { col = {0x5a, 0x53, 0x5c, 255}; return 2; }
+    static const char* g[] = {"ZL", "ZR", "L", "R", "+", "-", "ZL/ZR", "L/R", nullptr};
+    for (int i = 0; g[i]; i++) if (t == g[i]) { col = {0x4a, 0x44, 0x4c, 255}; return 1; }
+    return -1;
 }
 static void dibujar_footer(const string& ayuda) {
     SDL_SetRenderDrawColor(ren, C_BORDE.r, C_BORDE.g, C_BORDE.b, 255);
     SDL_RenderDrawLine(ren, 0, Y_FOOT, W, Y_FOOT);
+    SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
     int x = 18, y = Y_FOOT + 10;
     size_t i = 0;
     while (i < ayuda.size()) {
         int sp = 0;
         while (i < ayuda.size() && ayuda[i] == ' ') { i++; sp++; }
-        if (sp) x += 5 + (sp > 3 ? (sp - 3) * 3 : 0);   // separacion normal/grupo
+        if (sp) x += 5 + (sp > 3 ? (sp - 3) * 3 : 0);
         if (i >= ayuda.size()) break;
         size_t j = i;
         while (j < ayuda.size() && ayuda[j] != ' ') j++;
         string tok = ayuda.substr(i, j - i);
         i = j;
         Col bc;
-        if (es_boton(tok, bc)) {
-            int tw = ancho_texto(f_sml, tok), th = alto_texto(f_sml, tok);
-            int pw = tw + 14, ph = th + 6, py = y - 3;   // pastilla con la letra centrada
-            roundedBoxRGBA(ren, x, py, x + pw, py + ph, 6, bc.r, bc.g, bc.b, 255);
-            roundedRectangleRGBA(ren, x, py, x + pw, py + ph, 6, 0, 0, 0, 255);
-            texto(f_sml, tok, x + pw / 2, py + (ph - th) / 2, {0xff, 0xff, 0xff, 255}, 1);
-            x += pw + 4;
-        } else {
+        int tp = tipo_boton(tok, bc);
+        int tw = ancho_texto(f_sml, tok), th = alto_texto(f_sml, tok);
+        int cy = y + th / 2;
+        Col blanco = {0xff, 0xff, 0xff, 255};
+        if (tp == 0) {                                   // boton de cara: circulo
+            int r = th / 2 + 5, cx = x + r;
+            filledCircleRGBA(ren, cx, cy, r, bc.r, bc.g, bc.b, 255);
+            aacircleRGBA(ren, cx, cy, r, 0, 0, 0, 255);
+            texto(f_sml, tok, cx, cy - th / 2, blanco, 1);
+            x += 2 * r + 7;
+        } else if (tp == 1) {                            // gatillo/hombro: cuadrado
+            int pw = tw + 14, ph = th + 6, py = y - 3;
+            roundedBoxRGBA(ren, x, py, x + pw, py + ph, 3, bc.r, bc.g, bc.b, 255);
+            roundedRectangleRGBA(ren, x, py, x + pw, py + ph, 3, 0, 0, 0, 255);
+            texto(f_sml, tok, x + pw / 2, py + (ph - th) / 2, blanco, 1);
+            x += pw + 6;
+        } else if (tp == 2) {                            // click de stick: circulo con inercia
+            int r = th / 2 + 6, cx = x + r;
+            filledCircleRGBA(ren, cx + 3, cy + 2, r, bc.r, bc.g, bc.b, 90);   // ghost = inercia
+            filledCircleRGBA(ren, cx, cy, r, bc.r, bc.g, bc.b, 255);
+            aacircleRGBA(ren, cx, cy, r, 0, 0, 0, 255);
+            aacircleRGBA(ren, cx, cy, r - 4, 0xff, 0xff, 0xff, 120);          // anillo = pulsar
+            texto(f_sml, tok, cx, cy - th / 2, blanco, 1);
+            x += 2 * r + 9;
+        } else {                                         // texto normal
             texto(f_sml, tok, x, y, C_SUAVE, 0);
-            x += ancho_texto(f_sml, tok) + 4;
+            x += tw + 4;
         }
     }
+    SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
     if (!g_aviso.empty() && SDL_GetTicks() - g_aviso_t < 6000)
         texto(f_sml, g_aviso, W - 18, Y_FOOT + 10, C_ORO, 2);
 }
