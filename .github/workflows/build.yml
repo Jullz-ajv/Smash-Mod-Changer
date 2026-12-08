@@ -26,7 +26,7 @@ jobs:
       - name: Instalar SDL2 (portlibs)
         run: |
           for i in 1 2 3 4 5 6; do
-            dkp-pacman -S --noconfirm --needed switch-sdl2 switch-sdl2_ttf switch-sdl2_gfx switch-sdl2_image && ok=1 && break
+            dkp-pacman -S --noconfirm --needed switch-sdl2 switch-sdl2_ttf switch-sdl2_gfx switch-sdl2_image switch-curl switch-mbedtls && ok=1 && break
             echo "servidor de devkitPro fallo (intento $i), reintentando en 25s..."; sleep 25
           done
           test -n "$ok"

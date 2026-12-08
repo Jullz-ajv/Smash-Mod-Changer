@@ -3,6 +3,7 @@
 // Controles con libnx (fiable), dibujo con SDL2 + SDL2_ttf + SDL2_gfx.
 
 #include "core.hpp"          // toda la logica de datos (mods, perfiles, plugins...)
+#include "red.hpp"           // auto-actualizador (HTTPS a GitHub)
 
 #include <SDL2/SDL.h>
 #include <SDL2/SDL_ttf.h>
@@ -272,7 +273,16 @@ static string recorta(TTF_Font* f, const string& s, int maxw) {
 struct Hit { SDL_Rect r; int kind; int data; };
 static std::vector<Hit> g_hits;
 enum { HK_TAB = 1, HK_ROW, HK_BTN };
-enum { BTN_GUARDAR = 1, BTN_SMASH, BTN_USER_PREV, BTN_USER_NEXT, BTN_NINTENDO, BTN_NEXTENDO, BTN_SACAR, BTN_LANG_ES, BTN_LANG_EN };
+enum { BTN_GUARDAR = 1, BTN_SMASH, BTN_USER_PREV, BTN_USER_NEXT, BTN_NINTENDO, BTN_NEXTENDO, BTN_SACAR, BTN_LANG_ES, BTN_LANG_EN, BTN_UPDATE };
+
+// --- auto-actualizador ---
+static const char* VER_APP = "2.1.0";
+static const string REPO_API = "https://api.github.com/repos/Jullz-ajv/Ultimate-Mod-Changer/releases/latest";
+static const string RUTA_NRO = string(ROOT) + "switch/UltimateModChanger/UltimateModChanger.nro";
+static InfoUpd g_upd;            // resultado de la ultima consulta
+static bool g_upd_pend = false;  // hay update bajado para instalar (segundo toque)
+static void render();            // (definida mas abajo)
+static void flujo_update();      // (definida mas abajo)
 static void hit(int x, int y, int w, int h, int kind, int data) { g_hits.push_back({{x, y, w, h}, kind, data}); }
 static int hit_en(int px, int py, int kind) {
     for (int i = (int)g_hits.size() - 1; i >= 0; i--)
@@ -428,7 +438,11 @@ static void dibujar_header() {
     int tx = 18 + (g_logo ? lsz + 16 : 0);
     texto(f_big, "ULTIMATE MOD CHANGER", tx, 10, C_TXT, 0);
     int tw = ancho_texto(f_big, "ULTIMATE MOD CHANGER");
-    texto(f_sml, Ts(S_BY) + "   v2.1.0", tx + tw + 14, 36, {0xff, 0xd9, 0xc9, 255}, 0);   // al lado del titulo
+    // "by Jullz  vX.Y.Z  -  actualizar"  (toda la linea es tocable -> buscar/instalar update)
+    string vtxt = Ts(S_BY) + "   v" + VER_APP + "   -   " + (g_idioma == L_ES ? "actualizar" : "update");
+    int vx = tx + tw + 14;
+    texto(f_sml, vtxt, vx, 36, {0xff, 0xd9, 0xc9, 255}, 0);
+    hit(vx, 32, ancho_texto(f_sml, vtxt), 24, HK_BTN, BTN_UPDATE);
     // pildora de idioma ES / EN
     int py = 16, ph = 32, px = W - 24, pw = 50;
     { px -= pw; bool on = g_idioma == L_EN;
@@ -925,8 +939,8 @@ static void pant_plugins() {
         hit(20, y, W - 44, FILA - 2, HK_ROW, idx);
     }
     scrollbar(total);
-    dibujar_footer(g_idioma == L_ES ? "A  on/off      X  cambiar modo online      Y  sacar problemas      ZL/ZR  pestanas"
-                                    : "A  on/off      X  switch online mode      Y  remove problems      ZL/ZR  tabs");
+    dibujar_footer(g_idioma == L_ES ? "A  on/off      X  cambiar modo online      Y  sacar problemas      R3  buscar actualizacion"
+                                    : "A  on/off      X  switch online mode      Y  remove problems      R3  check for updates");
 }
 
 static void pant_char() {
@@ -1166,6 +1180,7 @@ static void accion_boton(int id) {
     switch (id) {
         case BTN_LANG_ES: g_idioma = L_ES; guardar_idioma(); break;
         case BTN_LANG_EN: g_idioma = L_EN; guardar_idioma(); break;
+        case BTN_UPDATE: flujo_update(); break;
         case BTN_GUARDAR: guardar_ui(); break;
         case BTN_SMASH:
             if (cambios) guardar_ui();
@@ -1218,6 +1233,32 @@ static void render() {
         case P_EFECTOS: pant_efectos(); break;
     }
     SDL_RenderPresent(ren);
+}
+
+// Busca/instala actualizaciones. Primer toque: consulta. Segundo toque (si hay): instala.
+static void flujo_update() {
+    bool es = (g_idioma == L_ES);
+    if (g_upd_pend && !g_upd.url.empty()) {
+        avisar(es ? "Descargando actualizacion..." : "Downloading update...");
+        render();   // mostrar el aviso antes de bloquear por la descarga
+        bool ok = instalar_update(g_upd.url, RUTA_NRO);
+        g_upd_pend = false;
+        if (ok) avisar(es ? ("Listo: " + g_upd.tag + ". Cierra y reabre la app.")
+                          : ("Done: " + g_upd.tag + ". Close and reopen the app."));
+        else avisar(es ? "No pude descargar la actualizacion." : "Could not download the update.");
+        return;
+    }
+    avisar(es ? "Buscando actualizacion..." : "Checking for updates...");
+    render();       // mostrar el aviso antes de bloquear por la consulta
+    g_upd = buscar_update(REPO_API, VER_APP);
+    if (!g_upd.ok) { avisar(es ? "Sin conexion o GitHub no responde." : "No connection or GitHub not responding."); return; }
+    if (!g_upd.hay) { avisar(es ? ("Estas en la ultima version (" + string(VER_APP) + ").")
+                                : ("You're on the latest version (" + string(VER_APP) + ").")); return; }
+    if (g_upd.url.empty()) { avisar(es ? ("Hay " + g_upd.tag + " pero no encontre el .nro.")
+                                       : ("There's " + g_upd.tag + " but I couldn't find the .nro.")); return; }
+    g_upd_pend = true;
+    avisar(es ? ("Hay " + g_upd.tag + ". Toca 'actualizar' otra vez para instalar.")
+              : (g_upd.tag + " available. Tap 'update' again to install."));
 }
 
 int main(int, char**) {
@@ -1363,6 +1404,8 @@ int main(int, char**) {
             if (g_pant == P_PERSONAJES || g_pant == P_MODS || g_pant == P_STAGES || g_pant == P_HUD) {
                 g_busca = minus(pedir_texto(g_idioma == L_ES ? "Buscar por nombre" : "Search by name", g_busca));
                 g_sel = 0; g_scroll = 0;
+            } else if (g_pant == P_PLUGINS) {
+                flujo_update();   // buscar / instalar actualizacion
             }
             g_dirty = true;
         }
