@@ -6,6 +6,7 @@
 
 #include <SDL2/SDL.h>
 #include <SDL2/SDL_ttf.h>
+#include <SDL2/SDL_image.h>
 #include <SDL2/SDL2_gfxPrimitives.h>
 
 // ------------------------------------------------------------------ tema (igual al PC)
@@ -30,7 +31,18 @@ static SDL_Renderer* ren = nullptr;
 static TTF_Font* f_big = nullptr;    // titulo
 static TTF_Font* f_med = nullptr;    // normal
 static TTF_Font* f_sml = nullptr;    // chico
+static SDL_Texture* g_fondo = nullptr; static int g_fondo_w = 0, g_fondo_h = 0;
+static SDL_Texture* g_logo = nullptr;  static int g_logo_w = 0, g_logo_h = 0;
 static bool g_dirty = true;
+
+static SDL_Texture* cargar_img(const char* ruta, int* w, int* h) {
+    SDL_Surface* s = IMG_Load(ruta);
+    if (!s) return nullptr;
+    if (w) *w = s->w; if (h) *h = s->h;
+    SDL_Texture* t = SDL_CreateTextureFromSurface(ren, s);
+    SDL_FreeSurface(s);
+    return t;
+}
 
 // ------------------------------------------------------------------ dibujo
 static void box(int x, int y, int w, int h, Col c) {
@@ -184,22 +196,33 @@ static string slots_txt(const Mod& m, const string& solo = "") {
 
 // ------------------------------------------------------------------ piezas de UI
 static void dibujar_header() {
-    for (int x = 0; x < W; x++) {
-        double t = (double)x / (W * 0.6);
-        if (t > 1) t = 1;
-        Uint8 r = (Uint8)(C_HEADER.r + (C_FONDO.r - C_HEADER.r) * t);
-        Uint8 g = (Uint8)(C_HEADER.g + (C_FONDO.g - C_HEADER.g) * t);
-        Uint8 b = (Uint8)(C_HEADER.b + (C_FONDO.b - C_HEADER.b) * t);
-        SDL_SetRenderDrawColor(ren, r, g, b, 255);
+    // foto de fondo (recorte superior, oscurecida y con tinte rojo) o degradado si no hay
+    if (g_fondo) {
+        SDL_Rect src{0, (int)(g_fondo_h * 0.18), g_fondo_w, (int)(g_fondo_h * 0.22)};
+        SDL_Rect dst{0, 0, W, Y_HEADER};
+        SDL_SetTextureColorMod(g_fondo, 150, 66, 60);   // oscurecer + tinte rojo
+        SDL_RenderCopy(ren, g_fondo, &src, &dst);
+    } else {
+        SDL_SetRenderDrawColor(ren, C_HEADER.r, C_HEADER.g, C_HEADER.b, 255);
+        SDL_Rect hr{0, 0, W, Y_HEADER}; SDL_RenderFillRect(ren, &hr);
+    }
+    // velo oscuro a la izquierda para que el texto se lea
+    SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
+    for (int x = 0; x < (int)(W * 0.7); x++) {
+        double t = (double)x / (W * 0.7);
+        Uint8 a = (Uint8)(170 * (1 - t));
+        SDL_SetRenderDrawColor(ren, C_FONDO.r, C_FONDO.g, C_FONDO.b, a);
         SDL_RenderDrawLine(ren, x, 0, x, Y_HEADER);
     }
-    for (int k = 0; k < 6; k++) {
-        int x = W - 70 - k * 46;
-        thickLineRGBA(ren, x, 0, x - 40, Y_HEADER, 12, 0x17, 0x1a, 0x25, 255);
-    }
-    texto(f_big, "ULTIMATE MOD CHANGER", 22, 16, C_TXT, 0);
+    SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
+    // logo de Smash
+    int lx = 20, lsz = 48;
+    if (g_logo) { SDL_Rect d{lx, (Y_HEADER - lsz) / 2, lsz, lsz}; SDL_RenderCopy(ren, g_logo, nullptr, &d); }
+    int tx = lx + (g_logo ? lsz + 14 : 0);
+    texto(f_big, "ULTIMATE MOD CHANGER", tx, 14, C_TXT, 0);
     int tw = ancho_texto(f_big, "ULTIMATE MOD CHANGER");
-    texto(f_med, "by Jullz", 22 + tw + 14, 28, C_ORO, 0);
+    texto(f_med, "by Jullz", tx, 46, C_ORO, 0);
+    (void)tw;
     SDL_SetRenderDrawColor(ren, C_ORO.r, C_ORO.g, C_ORO.b, 255);
     SDL_RenderDrawLine(ren, 0, Y_HEADER, W, Y_HEADER);
 }
@@ -529,9 +552,12 @@ int main(int, char**) {
     SDL_Window* win = SDL_CreateWindow("UMC", 0, 0, W, H, 0);
     ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
     SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "1");
+    IMG_Init(IMG_INIT_JPG | IMG_INIT_PNG);
     f_big = TTF_OpenFont("romfs:/font_bold.ttf", 30);
     f_med = TTF_OpenFont("romfs:/font_bold.ttf", 21);
     f_sml = TTF_OpenFont("romfs:/font.ttf", 18);
+    g_fondo = cargar_img("romfs:/fondo.jpg", &g_fondo_w, &g_fondo_h);
+    g_logo = cargar_img("romfs:/logo.png", &g_logo_w, &g_logo_h);
 
     padConfigureInput(1, HidNpadStyleSet_NpadStandard);
     PadState pad; padInitializeDefault(&pad);
@@ -635,6 +661,7 @@ int main(int, char**) {
 
     SDL_DestroyRenderer(ren);
     SDL_DestroyWindow(win);
+    IMG_Quit();
     TTF_Quit();
     SDL_Quit();
     romfsExit();
