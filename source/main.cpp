@@ -349,29 +349,127 @@ static void dibujar_footer(const string& ayuda) {
 }
 
 // ------------------------------------------------------------------ pantallas
-static void pant_personajes() {
-    asegurar_visible((int)g_pjs.size());
+// ---- extras del HUD estilo Smash ----
+static const Col CHIP[8] = {{0x6f,0xb2,0xff,255},{0x9a,0xa0,0xb5,255},{0xc9,0x6f,0xff,255},{0xf2,0xb6,0x32,255},
+                            {0x5f,0xd3,0x8d,255},{0xff,0x6b,0x63,255},{0x8a,0x5f,0xd3,255},{0xd3,0x9a,0x5f,255}};
+
+// filtro de la grilla de personajes
+static int g_filtro = 0;
+static const char* FILTRO_TXT[] = {"todos", "con choque", "con mods", "sin mods"};
+static vector<string> g_pjs_f;
+static int g_pj_idx = 0;  // para volver al mismo personaje con B
+static void rebuild_pjs_f() {
+    g_pjs_f.clear();
     auto occ = ocupacion();
-    int fv = filas_visibles();
-    for (int i = 0; i < fv && g_scroll + i < (int)g_pjs.size(); i++) {
-        int idx = g_scroll + i;
-        const string& pj = g_pjs[idx];
-        bool sel = idx == g_sel;
-        fila_fondo(i, idx, sel);
-        int y = Y_LISTA + i * FILA + 9;
-        int activos = 0; bool choque = false;
+    for (auto& pj : g_pjs) {
+        int act = 0; bool ch = false;
         for (int s = 0; s < 8; s++) {
             auto it = occ.find({pj, s});
-            if (it != occ.end() && !it->second.empty()) activos++;
-            if (it != occ.end() && it->second.size() > 1) choque = true;
+            if (it != occ.end() && !it->second.empty()) act++;
+            if (it != occ.end() && it->second.size() > 1) ch = true;
         }
-        texto(f_med, recorta(f_med, nombre_pj(pj) + "  (" + pj + ")", 520), 34, y, sel ? C_TXT : (choque ? C_ROJO : C_TXT), 0);
-        char b[48]; snprintf(b, sizeof b, "%d/8 slots con mod", activos);
-        texto(f_med, b, W - 60, y, sel ? C_TXT : C_SUAVE, 2);
-        hit(18, Y_LISTA + i * FILA, W - 36, FILA - 2, HK_ROW, idx);
+        bool ok = true;
+        if (g_filtro == 1) ok = ch; else if (g_filtro == 2) ok = act > 0; else if (g_filtro == 3) ok = act == 0;
+        if (ok) g_pjs_f.push_back(pj);
     }
-    scrollbar((int)g_pjs.size());
-    dibujar_footer("A / toque: abrir personaje     L/R: cambiar usuario     + : guardar y salir");
+    if (g_pjs_f.empty()) g_pjs_f = g_pjs;
+}
+
+// vista previa de un mod (si su carpeta trae preview.png/render.png, etc.)
+static SDL_Texture* g_prev = nullptr; static string g_prev_key = "\x01"; static int g_prevw = 0, g_prevh = 0;
+static SDL_Texture* preview_de(const string& mod) {
+    if (mod == g_prev_key) return g_prev;
+    if (g_prev) { SDL_DestroyTexture(g_prev); g_prev = nullptr; }
+    g_prev_key = mod; g_prevw = g_prevh = 0;
+    if (!mod.empty()) {
+        const char* ns[] = {"preview.png", "preview.jpg", "render.png", "render.jpg", "thumb.png", nullptr};
+        for (int i = 0; ns[i]; i++) {
+            string p = RUTA_MODS + "/" + mod + "/" + ns[i];
+            if (existe(p)) { g_prev = cargar_img(p.c_str(), &g_prevw, &g_prevh); if (g_prev) break; }
+        }
+    }
+    return g_prev;
+}
+static void dibujar_preview(int x, int y, int w, int h, const string& mod) {
+    rbox(x, y, w, h, 12, C_PANEL2);
+    rborde(x, y, w, h, 12, C_ORO);
+    texto(f_med, "VISTA PREVIA", x + w / 2, y + 10, C_ORO, 1);
+    int bw = w - 32, bh = bw, bx = x + 16, by = y + 42;
+    box(bx, by, bw, bh, {0x0e, 0x10, 0x16, 255});
+    rborde(bx, by, bw, bh, 8, C_BORDE);
+    SDL_Texture* t = preview_de(mod);
+    if (t && g_prevw > 0 && g_prevh > 0) {
+        double s = std::min((double)bw / g_prevw, (double)bh / g_prevh);
+        int iw = (int)(g_prevw * s), ih = (int)(g_prevh * s);
+        SDL_Rect d{bx + (bw - iw) / 2, by + (bh - ih) / 2, iw, ih};
+        SDL_RenderCopy(ren, t, nullptr, &d);
+    } else {
+        texto(f_sml, "(sin preview)", x + w / 2, by + bh / 2 - 8, C_SUAVE, 1);
+    }
+    texto(f_sml, mod.empty() ? "(slot original)" : recorta(f_sml, mod, w - 24), x + w / 2, by + bh + 10, C_TXT, 1);
+}
+
+// arma un set aleatorio de mods sin choques
+static void random_loadout() {
+    marcados.clear();
+    std::map<std::pair<string, int>, vector<int>> cand;
+    for (size_t i = 0; i < mods.size(); i++)
+        for (auto& s : mods[i].slots) cand[s].push_back((int)i);
+    std::set<std::pair<string, int>> lleno;
+    for (auto& kv : cand) {
+        if (lleno.count(kv.first)) continue;
+        int m = kv.second[rand() % kv.second.size()];
+        marcados.insert(m);
+        for (auto& s : mods[m].slots) lleno.insert(s);
+    }
+    cambios = true;
+    avisar("Loadout aleatorio listo. Guarda para aplicar.");
+}
+
+// grilla de personajes (estilo CSS de Smash)
+static const int GCOLS = 6, GX = 20, GY = Y_LISTA + 6, GAPX = 12, GAPY = 10;
+static const int TILE_W = (W - 2 * GX - (GCOLS - 1) * GAPX) / GCOLS, TILE_H = 104, GSK = 16, GROWS = 4;
+static void pant_personajes() {
+    auto occ = ocupacion();
+    int n = (int)g_pjs_f.size();
+    if (g_sel >= n) g_sel = n ? n - 1 : 0;
+    if (g_sel < 0) g_sel = 0;
+    int selrow = g_sel / GCOLS, maxrow = (n + GCOLS - 1) / GCOLS;
+    if (selrow < g_scroll) g_scroll = selrow;
+    if (selrow >= g_scroll + GROWS) g_scroll = selrow - GROWS + 1;
+    if (g_scroll > maxrow - GROWS) g_scroll = maxrow - GROWS;
+    if (g_scroll < 0) g_scroll = 0;
+    for (int r = 0; r < GROWS; r++) for (int c = 0; c < GCOLS; c++) {
+        int idx = (g_scroll + r) * GCOLS + c;
+        if (idx >= n) continue;
+        const string& pj = g_pjs_f[idx];
+        bool sel = idx == g_sel;
+        int x = GX + c * (TILE_W + GAPX), y = GY + r * (TILE_H + GAPY);
+        int act = 0; bool ch = false;
+        for (int s = 0; s < 8; s++) {
+            auto it = occ.find({pj, s});
+            if (it != occ.end() && !it->second.empty()) act++;
+            if (it != occ.end() && it->second.size() > 1) ch = true;
+        }
+        if (sel) { para_grad(x, y, TILE_W, TILE_H, GSK, C_ORO, {0xcf, 0x89, 0x1c, 255});
+                   para_borde(x, y, TILE_W, TILE_H, GSK, C_TXT); }
+        else { para_grad(x, y, TILE_W, TILE_H, GSK, {0x24, 0x28, 0x3a, 255}, {0x14, 0x17, 0x22, 255});
+               para_borde(x, y, TILE_W, TILE_H, GSK, ch ? C_ROJO : C_BORDE); }
+        Col tc = sel ? Col{0x20, 0x14, 0x08, 255} : C_TXT;
+        // "retrato" placeholder (inicial) -- mas adelante va foto del personaje
+        int bxp = x + 14 + GSK / 2, byp = y + 16;
+        para(bxp, byp, 52, 52, 8, sel ? Col{0x11, 0x13, 0x1a, 255} : Col{0x0e, 0x10, 0x16, 255});
+        string nom = nombre_pj(pj);
+        string ini(1, (char)toupper((unsigned char)(nom.empty() ? '?' : nom[0])));
+        texto(f_big, ini, bxp + 30, byp + 8, C_ORO, 1);
+        texto(f_med, recorta(f_med, nom, TILE_W - 90), x + 78, y + 22, tc, 0);
+        Col bc = ch ? C_ROJO : (act > 0 ? C_VERDE : C_SUAVE);
+        para(x + 78, y + 56, TILE_W - 98, 30, 6, sel ? Col{0x11, 0x13, 0x1a, 220} : Col{0x0e, 0x10, 0x16, 200});
+        char bb[32]; if (ch) snprintf(bb, sizeof bb, "CHOQUE"); else snprintf(bb, sizeof bb, "%d/8 slots", act);
+        texto(f_sml, bb, x + 92, y + 61, bc, 0);
+        hit(x, y, TILE_W + GSK, TILE_H, HK_ROW, idx);
+    }
+    dibujar_footer(string("A: abrir   Y: random   X: filtro (") + FILTRO_TXT[g_filtro] + ")   ZL/ZR: pestanas   L/R: usuario   +: guardar");
 }
 
 static void pant_mods() {
@@ -449,26 +547,28 @@ static void pant_plugins() {
 static void pant_char() {
     auto occ = ocupacion();
     texto(f_big, nombre_pj(g_pj_actual) + "  (" + g_pj_actual + ")", 30, Y_LISTA - 2, C_ORO, 0);
-    int y0 = Y_LISTA + 44;
+    int y0 = Y_LISTA + 44, barw = 946;
     for (int s = 0; s < 8; s++) {
         bool sel = s == g_sel;
         int y = y0 + s * 46;
-        if (sel) { para_grad(24, y, W - 60, 42, 11, {0xc9, 0x33, 0x2e, 255}, {0x72, 0x1b, 0x18, 255});
-                   para_borde(24, y, W - 60, 42, 11, C_ORO); para(16, y, 10, 42, 6, C_ORO); }
-        else para(24, y, W - 60, 42, 11, s % 2 ? C_PAR : C_PANEL2);
+        if (sel) { para_grad(24, y, barw, 42, 11, {0xc9, 0x33, 0x2e, 255}, {0x72, 0x1b, 0x18, 255});
+                   para_borde(24, y, barw, 42, 11, C_ORO); para(16, y, 10, 42, 6, C_ORO); }
+        else para(24, y, barw, 42, 11, s % 2 ? C_PAR : C_PANEL2);
         char cs[6]; snprintf(cs, sizeof cs, "C%02d", s);
-        para(44, y + 7, 52, 28, 7, sel ? Col{0xf7, 0xc8, 0x4a, 255} : C_PANEL);
-        texto(f_med, cs, 77, y + 11, sel ? Col{0x20, 0x14, 0x08, 255} : C_ORO, 1);
+        para(44, y + 7, 52, 28, 7, CHIP[s]);
+        texto(f_med, cs, 77, y + 11, {0x11, 0x13, 0x1a, 255}, 1);
         auto& v = occ[{g_pj_actual, s}];
-        if (v.empty()) texto(f_med, "(original del juego)", 110, y + 9, C_SUAVE, 0);
-        else if (v.size() == 1) texto(f_med, recorta(f_med, mods[v[0]].nombre, W - 200), 110, y + 9, C_VERDE, 0);
+        if (v.empty()) texto(f_med, "(original del juego)", 110, y + 9, sel ? C_TXT : C_SUAVE, 0);
+        else if (v.size() == 1) texto(f_med, recorta(f_med, mods[v[0]].nombre, barw - 130), 110, y + 9, sel ? C_TXT : C_VERDE, 0);
         else {
             string j; for (int i : v) j += (j.empty() ? "" : " | ") + mods[i].nombre;
-            texto(f_med, "CHOQUE: " + recorta(f_med, j, W - 280), 110, y + 9, C_ROJO, 0);
+            texto(f_med, "CHOQUE: " + recorta(f_med, j, barw - 200), 110, y + 9, C_ROJO, 0);
         }
-        hit(24, y, W - 48, 42, HK_ROW, s);
+        hit(24, y, barw, 42, HK_ROW, s);
     }
-    dibujar_footer("A / toque: elegir mod del slot     Y: dejar original     B: volver");
+    auto& vs = occ[{g_pj_actual, g_sel}];
+    dibujar_preview(1000, y0, 246, 320, vs.empty() ? string() : mods[vs[0]].nombre);
+    dibujar_footer("A: elegir mod del slot     Y: dejar original     B: volver");
 }
 
 static void pant_slot() {
@@ -479,24 +579,26 @@ static void pant_slot() {
     asegurar_visible(total);
     char t[80]; snprintf(t, sizeof t, "%s  C%02d  -  elige un mod", nombre_pj(g_pj_actual).c_str(), g_slot_actual);
     texto(f_med, t, 30, Y_LISTA - 2, C_ORO, 0);
-    int fv = filas_visibles() - 1, base = Y_LISTA + 36;
+    int fv = filas_visibles() - 1, base = Y_LISTA + 36, barw = 946;
     for (int i = 0; i < fv && g_scroll + i < total; i++) {
         int idx = g_scroll + i; bool sel = idx == g_sel;
         int y = base + i * FILA;
-        if (sel) { para_grad(24, y, W - 60, FILA - 2, 9, {0xc9, 0x33, 0x2e, 255}, {0x72, 0x1b, 0x18, 255});
-                   para_borde(24, y, W - 60, FILA - 2, 9, C_ORO); para(16, y, 10, FILA - 2, 6, C_ORO); }
-        else para(24, y, W - 60, FILA - 2, 9, idx % 2 ? C_PAR : C_PANEL);
+        if (sel) { para_grad(24, y, barw, FILA - 2, 9, {0xc9, 0x33, 0x2e, 255}, {0x72, 0x1b, 0x18, 255});
+                   para_borde(24, y, barw, FILA - 2, 9, C_ORO); para(16, y, 10, FILA - 2, 6, C_ORO); }
+        else para(24, y, barw, FILA - 2, 9, idx % 2 ? C_PAR : C_PANEL);
         if (idx == 0) texto(f_med, "(original del juego)", 40, y + 9, sel ? C_TXT : C_SUAVE, 0);
         else {
             int mi = g_cands[idx - 1];
             bool on = marcados.count(mi);
             texto(f_med, on ? "[x]" : "[ ]", 40, y + 9, on ? C_VERDE : C_SUAVE, 0);
-            texto(f_med, recorta(f_med, mods[mi].nombre, W - 220), 90, y + 9, sel ? C_TXT : (on ? C_VERDE : C_TXT), 0);
-            texto(f_sml, recorta(f_sml, slots_txt(mods[mi], g_pj_actual), 160), W - 60, y + 11, C_SUAVE, 2);
+            texto(f_med, recorta(f_med, mods[mi].nombre, barw - 260), 90, y + 9, sel ? C_TXT : (on ? C_VERDE : C_TXT), 0);
+            texto(f_sml, recorta(f_sml, slots_txt(mods[mi], g_pj_actual), 160), barw - 10, y + 11, C_SUAVE, 2);
         }
-        hit(24, y, W - 48, FILA - 2, HK_ROW, idx);
+        hit(24, y, barw, FILA - 2, HK_ROW, idx);
     }
     scrollbar(total);
+    string mf = (g_sel > 0 && g_sel - 1 < (int)g_cands.size()) ? mods[g_cands[g_sel - 1]].nombre : string();
+    dibujar_preview(1000, base, 246, 320, mf);
     dibujar_footer("A: poner este     Y: dejarlo SOLO en este slot (crea copia)     B: volver");
 }
 
@@ -553,7 +655,7 @@ static void entrar_tab(int i) { g_tab = i; g_sel = 0; g_scroll = 0; g_pant = (Pa
 
 static int lista_total() {
     switch (g_pant) {
-        case P_PERSONAJES: return (int)g_pjs.size();
+        case P_PERSONAJES: rebuild_pjs_f(); return (int)g_pjs_f.size();
         case P_MODS: recalcular_mods_lista(); return (int)g_lista_mods.size();
         case P_PERFILES: return (int)workspaces.size();
         case P_CHAR: return 8;
@@ -564,7 +666,7 @@ static int lista_total() {
 
 static void activar_fila(int idx) {
     if (g_pant == P_PERSONAJES) {
-        if (idx < (int)g_pjs.size()) { g_pj_actual = g_pjs[idx]; g_pant = P_CHAR; g_sel = 0; g_scroll = 0; }
+        if (idx < (int)g_pjs_f.size()) { g_pj_idx = idx; g_pj_actual = g_pjs_f[idx]; g_pant = P_CHAR; g_sel = 0; g_scroll = 0; }
     } else if (g_pant == P_MODS) {
         recalcular_mods_lista();
         if (idx < (int)g_lista_mods.size()) {
@@ -655,6 +757,7 @@ int main(int, char**) {
     padConfigureInput(1, HidNpadStyleSet_NpadStandard);
     PadState pad; padInitializeDefault(&pad);
     hidInitializeTouchScreen();
+    srand((unsigned)time(nullptr));
 
     bool datos_ok = false;
     cargar_usuarios();
@@ -692,22 +795,37 @@ int main(int, char**) {
         u64 kdir = kd;
         if (kh & dirs) { rep++; if (rep > 18 && rep % 3 == 0) kdir |= (kh & dirs); } else rep = 0;
 
-        if (kdir & HidNpadButton_AnyUp) { g_sel--; g_dirty = true; }
-        if (kdir & HidNpadButton_AnyDown) { g_sel++; g_dirty = true; }
-        if (total) { if (g_sel < 0) g_sel = total - 1; if (g_sel >= total) g_sel = 0; }
-        else g_sel = 0;
-
-        if (kd & HidNpadButton_AnyLeft) { if (g_pant <= P_PLUGINS && g_tab > 0) entrar_tab(g_tab - 1); g_dirty = true; }
-        if (kd & HidNpadButton_AnyRight) { if (g_pant <= P_PLUGINS && g_tab < NTABS - 1) entrar_tab(g_tab + 1); g_dirty = true; }
+        if (g_pant == P_PERSONAJES) {   // navegacion 2D en la grilla
+            int cols = GCOLS;
+            if (kdir & HidNpadButton_AnyUp) { if (g_sel - cols >= 0) g_sel -= cols; g_dirty = true; }
+            if (kdir & HidNpadButton_AnyDown) { if (g_sel + cols < total) g_sel += cols; g_dirty = true; }
+            if (kd & HidNpadButton_AnyLeft) { if (g_sel % cols > 0) g_sel--; g_dirty = true; }
+            if (kd & HidNpadButton_AnyRight) { if (g_sel % cols < cols - 1 && g_sel + 1 < total) g_sel++; g_dirty = true; }
+            if (total) { if (g_sel < 0) g_sel = 0; if (g_sel >= total) g_sel = total - 1; } else g_sel = 0;
+        } else {
+            if (kdir & HidNpadButton_AnyUp) { g_sel--; g_dirty = true; }
+            if (kdir & HidNpadButton_AnyDown) { g_sel++; g_dirty = true; }
+            if (total) { if (g_sel < 0) g_sel = total - 1; if (g_sel >= total) g_sel = 0; } else g_sel = 0;
+            if (kd & HidNpadButton_AnyLeft) { if (g_pant <= P_PLUGINS && g_tab > 0) entrar_tab(g_tab - 1); g_dirty = true; }
+            if (kd & HidNpadButton_AnyRight) { if (g_pant <= P_PLUGINS && g_tab < NTABS - 1) entrar_tab(g_tab + 1); g_dirty = true; }
+        }
+        if (kd & HidNpadButton_ZL) { if (g_pant <= P_PLUGINS && g_tab > 0) entrar_tab(g_tab - 1); g_dirty = true; }
+        if (kd & HidNpadButton_ZR) { if (g_pant <= P_PLUGINS && g_tab < NTABS - 1) entrar_tab(g_tab + 1); g_dirty = true; }
         if (kd & HidNpadButton_A) { if (total) activar_fila(g_sel); g_dirty = true; }
         if (kd & HidNpadButton_B) {
             if (g_pant == P_SLOT) { g_pant = P_CHAR; g_sel = g_slot_actual; g_scroll = 0; }
-            else if (g_pant == P_CHAR) { g_pant = P_PERSONAJES; g_tab = 0; g_scroll = 0; }
+            else if (g_pant == P_CHAR) { g_pant = P_PERSONAJES; g_tab = 0; g_sel = g_pj_idx; g_scroll = 0; }
             g_dirty = true;
         }
-        if (kd & HidNpadButton_X) { if (g_pant == P_MODS) { g_solo_activos = !g_solo_activos; g_sel = 0; g_scroll = 0; } g_dirty = true; }
+        if (kd & HidNpadButton_X) {
+            if (g_pant == P_MODS) { g_solo_activos = !g_solo_activos; g_sel = 0; g_scroll = 0; }
+            else if (g_pant == P_PERSONAJES) { g_filtro = (g_filtro + 1) % 4; g_sel = 0; g_scroll = 0; }
+            g_dirty = true;
+        }
         if (kd & HidNpadButton_Y) {
-            if (g_pant == P_PERFILES && total) {
+            if (g_pant == P_PERSONAJES) {
+                random_loadout();
+            } else if (g_pant == P_PERFILES && total) {
                 cargar_ws(workspaces[g_sel].first);
                 avisar(activar_ws(ws_editando) ? "Smash cargara '" + ws_editando + "'." : "No pude activar.");
             } else if (g_pant == P_CHAR) {
@@ -732,10 +850,17 @@ int main(int, char**) {
             if (!touching) { touching = true; tx0 = cx; ty0 = cy; drag = false; scroll0 = g_scroll; }
             else if (abs(cy - ty0) > 12) {
                 drag = true;
-                int fv = filas_visibles();
-                g_scroll = scroll0 + (ty0 - cy) / FILA;
-                if (g_scroll < 0) g_scroll = 0;
-                if (g_scroll > std::max(0, total - fv)) g_scroll = std::max(0, total - fv);
+                if (g_pant == P_PERSONAJES) {
+                    int maxrow = (total + GCOLS - 1) / GCOLS;
+                    g_scroll = scroll0 + (ty0 - cy) / (TILE_H + GAPY);
+                    if (g_scroll < 0) g_scroll = 0;
+                    if (g_scroll > std::max(0, maxrow - GROWS)) g_scroll = std::max(0, maxrow - GROWS);
+                } else {
+                    int fv = filas_visibles();
+                    g_scroll = scroll0 + (ty0 - cy) / FILA;
+                    if (g_scroll < 0) g_scroll = 0;
+                    if (g_scroll > std::max(0, total - fv)) g_scroll = std::max(0, total - fv);
+                }
                 g_dirty = true;
             }
         } else if (touching) {
