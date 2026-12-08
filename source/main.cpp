@@ -262,6 +262,9 @@ static void texto(TTF_Font* f, const string& s, int x, int y, Col c, int align =
 static int ancho_texto(TTF_Font* f, const string& s) {
     int w = 0, h = 0; TTF_SizeUTF8(f, s.c_str(), &w, &h); return w;
 }
+static int alto_texto(TTF_Font* f, const string& s) {
+    int w = 0, h = 0; TTF_SizeUTF8(f, s.c_str(), &w, &h); return h;
+}
 static string recorta(TTF_Font* f, const string& s, int maxw) {
     if (ancho_texto(f, s) <= maxw) return s;
     string r = s;
@@ -555,10 +558,11 @@ static void dibujar_footer(const string& ayuda) {
         i = j;
         Col bc;
         if (es_boton(tok, bc)) {
-            int tw = ancho_texto(f_sml, tok), pw = tw + 14, ph = 24, py = y - 2;
+            int tw = ancho_texto(f_sml, tok), th = alto_texto(f_sml, tok);
+            int pw = tw + 14, ph = th + 6, py = y - 3;   // pastilla con la letra centrada
             roundedBoxRGBA(ren, x, py, x + pw, py + ph, 6, bc.r, bc.g, bc.b, 255);
             roundedRectangleRGBA(ren, x, py, x + pw, py + ph, 6, 0, 0, 0, 255);
-            texto(f_sml, tok, x + pw / 2, y, {0xff, 0xff, 0xff, 255}, 1);
+            texto(f_sml, tok, x + pw / 2, py + (ph - th) / 2, {0xff, 0xff, 0xff, 255}, 1);
             x += pw + 4;
         } else {
             texto(f_sml, tok, x, y, C_SUAVE, 0);
