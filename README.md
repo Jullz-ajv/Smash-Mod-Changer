@@ -1,5 +1,7 @@
 # Ultimate Mod Changer (Switch) — by Jullz
 
+> [English version](README.en.md)
+
 App homebrew (.nro) para gestionar los mods de Super Smash Bros. Ultimate (ARCropolis)
 directamente en la Switch: elegir un mod por slot, prender/apagar, cambiar de perfil,
 revisar plugins y cambiar entre modo Nintendo / Nextendo.
