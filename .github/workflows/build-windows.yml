@@ -1,4 +1,4 @@
-name: Compilar Mod Changer PC (.exe)
+name: Compilar app PC (.exe)
 
 on:
   push:
@@ -10,40 +10,32 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: publicar-dist
+  cancel-in-progress: false
+
 jobs:
   build:
     runs-on: windows-latest
     steps:
-      - name: Descargar el codigo
-        uses: actions/checkout@v4
-
-      - name: Instalar Python
-        uses: actions/setup-python@v5
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-
       - name: Instalar dependencias
         run: pip install pyinstaller pillow
-
       - name: Compilar el .exe
         shell: pwsh
         run: |
           pyinstaller --onefile --windowed --name UltimateModChanger `
             --icon pc/logo.ico `
-            --add-data "pc/logo.ico;." `
-            --add-data "pc/logo.png;." `
-            --add-data "pc/logo_blanco.png;." `
+            --add-data "pc/logo.ico;." --add-data "pc/logo.png;." --add-data "pc/logo_blanco.png;." `
             --add-data "pc/fondo.jpg;." `
-            --add-data "pc/fondo_cab_84.png;." `
-            --add-data "pc/fondo_cab_105.png;." `
-            --add-data "pc/fondo_cab_126.png;." `
-            --add-data "pc/fondo_cab_147.png;." `
-            --add-data "pc/fondo_cab_168.png;." `
+            --add-data "pc/fondo_cab_84.png;." --add-data "pc/fondo_cab_105.png;." --add-data "pc/fondo_cab_126.png;." `
+            --add-data "pc/fondo_cab_147.png;." --add-data "pc/fondo_cab_168.png;." `
             --hidden-import PIL --hidden-import PIL.Image --hidden-import PIL.ImageTk --hidden-import PIL.ImageEnhance `
             pc/mod_changer_portable.py
-
-      - name: Subir el .exe como artifact
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with:
           name: UltimateModChanger-exe
           path: dist/UltimateModChanger.exe
@@ -54,18 +46,20 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Traer el .exe compilado
-        uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v4
         with:
           name: UltimateModChanger-exe
           path: _exe
-      - name: Guardarlo en dist/ y subirlo
+      - name: Guardar el .exe en dist/
         run: |
-          mkdir -p dist
-          cp _exe/UltimateModChanger.exe dist/UltimateModChanger.exe
-          rm -rf _exe
+          mkdir -p dist && cp _exe/UltimateModChanger.exe dist/UltimateModChanger.exe && rm -rf _exe
           git config user.name "github-actions"
           git config user.email "github-actions@users.noreply.github.com"
           git add -f dist/UltimateModChanger.exe
           git commit -m "Build automatico del .exe [skip ci]" || { echo "sin cambios"; exit 0; }
+          for i in 1 2 3 4 5; do
+            git push && exit 0
+            echo "push rechazado, sincronizando (intento $i)..."; sleep 3
+            git pull --rebase origin main || true
+          done
           git push
