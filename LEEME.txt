@@ -1,0 +1,34 @@
+ULTIMATE MOD CHANGER para Switch (by Jullz)  -  v1.0.0
+=====================================================
+
+QUE HACE (directo en la consola, sin PC)
+  - Ver tus mods agrupados por personaje y elegir UN mod por slot (C00-C07).
+  - Prender / apagar cualquier mod de la SD.
+  - Cambiar el perfil de mods (workspace) que carga Smash.
+  - Usuario de la Switch: L / R para cambiar entre Perfil Link y Perfil Mario.
+  - Revisar la carpeta de plugins y sacar archivos que botan el juego (ej. .prelude-backup).
+  - Modo NINTENDO / NEXTENDO (mueve los plugins de Nextendo, igual que en el PC).
+  - Guardar y abrir Smash.
+  Nunca borra nada: lo que saca va a sdmc:/ultimate/_REVISAR_Y_BORRAR.
+  Antes de guardar deja respaldo en _respaldos_gestor (los mismos que usa el PC).
+
+COMPILAR (una sola vez instalas devkitPro)
+  1. Instala devkitPro: entra a https://devkitpro.org/wiki/Getting_Started
+     y descarga el instalador grafico para Windows. En la instalacion deja
+     marcado "Switch Development". Instalalo en C:\devkitPro (la ruta por defecto).
+  2. Doble clic en COMPILAR.bat.
+     Si la SD esta conectada, copia solo el .nro a sd:/switch/UltimateModChanger/.
+  3. En la Switch: abre el menu de homebrew -> Ultimate Mod Changer.
+
+CONTROLES
+  Menu:        Arriba/Abajo + A      L/R cambiar usuario      + salir
+  Listas:      A elegir / prender-apagar    B volver    Izq/Der saltar pagina
+  Personaje:   A elegir mod del slot    Y dejar el original del juego
+  Todos:       X ver solo activos / todos   (rojo = choca con otro mod)
+  Plugins:     A sacar problemas    L modo NINTENDO    R modo NEXTENDO
+
+NOTAS
+  - Los cambios se aplican la proxima vez que abras Smash.
+  - "Guardar y abrir Smash" solo puede abrir el juego si abriste el homebrew
+    manteniendo R al entrar a un juego (modo aplicacion). Desde el album no puede.
+  - Si la pantalla no se ve bien o algo falla, sacale foto y mandamela.

@@ -1,0 +1,27 @@
+name: Compilar Ultimate Mod Changer (.nro)
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: devkitpro/devkita64:latest
+    steps:
+      - name: Descargar el codigo
+        uses: actions/checkout@v4
+
+      - name: Preparar el Makefile
+        run: |
+          if [ ! -f Makefile ] && [ -f Makefile.txt ]; then cp Makefile.txt Makefile; fi
+
+      - name: Compilar
+        run: make
+
+      - name: Subir el .nro
+        uses: actions/upload-artifact@v4
+        with:
+          name: UltimateModChanger
+          path: UltimateModChanger.nro
+          if-no-files-found: error
