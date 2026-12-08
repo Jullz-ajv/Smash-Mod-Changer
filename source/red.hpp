@@ -49,6 +49,7 @@ static void curl_comun(CURL* c, const string& url) {
     curl_easy_setopt(c, CURLOPT_CONNECTTIMEOUT, 25L);
     curl_easy_setopt(c, CURLOPT_ERRORBUFFER, g_errbuf);
     curl_easy_setopt(c, CURLOPT_ACCEPT_ENCODING, "");   // deja que el server elija (gzip/identity)
+    curl_easy_setopt(c, CURLOPT_HTTP_VERSION, CURL_HTTP_VERSION_1_1);  // evita problemas de HTTP/2 en homebrew
 }
 
 static void guardar_err(const char* fase, CURLcode r, long code, long bytes) {
