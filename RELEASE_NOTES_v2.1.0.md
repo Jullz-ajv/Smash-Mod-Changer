@@ -1,4 +1,4 @@
-## Ultimate Mod Changer v4.0.0
+## Ultimate Mod Changer v2.1.0
 
 Rediseño completo y varias herramientas nuevas, para Switch (homebrew `.nro`) y PC (portable `.exe`).
 
@@ -37,4 +37,4 @@ Ambos editan los perfiles de mods de ARCropolis. **Nunca borran nada:** lo que s
 - Emblema original (hexágono dorado con flechas de intercambio). Diseño propio, sin usar arte con copyright.
 
 **Versión**
-- El menú de homebrew ahora muestra la versión correcta (antes decía V1.0.0) y el header de la app muestra v4.0.0.
+- El menú de homebrew ahora muestra la versión correcta (antes decía V1.0.0) y el header de la app muestra v2.1.0.
