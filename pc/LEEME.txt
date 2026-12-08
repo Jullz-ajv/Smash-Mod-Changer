@@ -1,0 +1,33 @@
+ULTIMATE MOD CHANGER (PC / Windows) - version portable - by Jullz
+==================================================================
+
+QUE ES
+  Programa para gestionar los mods de Super Smash Bros. Ultimate (ARCropolis)
+  desde el PC: elegir un mod por slot, prender/apagar, perfiles, choques,
+  copiar mods entre PC y SD, revisar plugins y crashes, modo Nintendo/Nextendo, etc.
+
+COMO USARLO (dos formas)
+  A) El .exe (recomendado, no necesitas instalar nada):
+     - Descarga UltimateModChanger.exe (de la carpeta dist/ del repo o de Actions).
+     - Ponlo en una carpeta cualquiera y hazle doble clic.
+     - La primera vez te pregunta donde tienes tu coleccion de mods en el PC.
+     - La configuracion se guarda en un archivo umc_config.json al lado del .exe.
+
+  B) Con Python (si prefieres el .py):
+     - Necesitas Python 3 instalado (python.org) y, opcional, Pillow para mejor
+       calidad de imagenes: pip install pillow
+     - Doble clic en run_con_python.bat (o: python mod_changer_portable.py)
+
+PRIMER USO
+  1. Conecta la Switch por USB: Hekate > USB Tools > SD Card.
+  2. Abre el programa. Detecta la SD sola; si tienes varias, eligela arriba.
+  3. En el boton "Configuracion" defines donde estan tus carpetas del PC
+     (skins, efectos, escenarios, etc.). Puedes dejar los nombres por defecto.
+
+REGLA DE ORO
+  Nunca borra nada. Lo que sobra se mueve a _REVISAR_Y_BORRAR.
+  Antes de guardar un perfil deja un respaldo en _respaldos_gestor.
+
+NOTA
+  Los cambios de mods se aplican la proxima vez que abras Smash.
+  Expulsa la SD con el boton de expulsar antes de desconectarla.
