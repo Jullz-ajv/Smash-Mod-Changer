@@ -1,0 +1,669 @@
+// Ultimate Mod Changer para Switch (by Jullz) - interfaz grafica (SDL2)
+// Mismo estilo que la version de PC: fondo oscuro, cabecera roja, pestanas y listas.
+// Controles con libnx (fiable), dibujo con SDL2 + SDL2_ttf + SDL2_gfx.
+
+#include "core.hpp"          // toda la logica de datos (mods, perfiles, plugins...)
+
+#include <SDL2/SDL.h>
+#include <SDL2/SDL_ttf.h>
+#include <SDL2/SDL_image.h>
+#include <SDL2/SDL2_gfxPrimitives.h>
+
+// ------------------------------------------------------------------ tema (igual al PC)
+struct Col { Uint8 r, g, b, a; };
+static const Col C_FONDO = {0x11, 0x13, 0x1a, 255};
+static const Col C_PANEL = {0x1b, 0x1e, 0x2b, 255};
+static const Col C_PANEL2 = {0x23, 0x27, 0x38, 255};
+static const Col C_PAR = {0x1f, 0x22, 0x31, 255};
+static const Col C_SELF = {0xb0, 0x2a, 0x26, 255};   // seleccion (rojo)
+static const Col C_ORO = {0xf2, 0xb6, 0x32, 255};
+static const Col C_TXT = {0xe8, 0xe8, 0xee, 255};
+static const Col C_SUAVE = {0x9a, 0xa0, 0xb5, 255};
+static const Col C_VERDE = {0x5f, 0xd3, 0x8d, 255};
+static const Col C_ROJO = {0xff, 0x6b, 0x63, 255};
+static const Col C_CIAN = {0x6f, 0xb2, 0xff, 255};
+static const Col C_BORDE = {0x3a, 0x40, 0x5c, 255};
+static const Col C_HEADER = {0xb3, 0x1f, 0x1b, 255};
+
+static const int W = 1280, H = 720;
+
+static SDL_Renderer* ren = nullptr;
+static TTF_Font* f_big = nullptr;    // titulo
+static TTF_Font* f_med = nullptr;    // normal
+static TTF_Font* f_sml = nullptr;    // chico
+static SDL_Texture* g_fondo = nullptr; static int g_fondo_w = 0, g_fondo_h = 0;
+static SDL_Texture* g_logo = nullptr;  static int g_logo_w = 0, g_logo_h = 0;
+static bool g_dirty = true;
+
+static SDL_Texture* cargar_img(const char* ruta, int* w, int* h) {
+    SDL_Surface* s = IMG_Load(ruta);
+    if (!s) return nullptr;
+    if (w) *w = s->w; if (h) *h = s->h;
+    SDL_Texture* t = SDL_CreateTextureFromSurface(ren, s);
+    SDL_FreeSurface(s);
+    return t;
+}
+
+// ------------------------------------------------------------------ dibujo
+static void box(int x, int y, int w, int h, Col c) {
+    SDL_Rect r{x, y, w, h};
+    SDL_SetRenderDrawColor(ren, c.r, c.g, c.b, c.a);
+    SDL_RenderFillRect(ren, &r);
+}
+static void rbox(int x, int y, int w, int h, int rad, Col c) {
+    roundedBoxRGBA(ren, x, y, x + w - 1, y + h - 1, rad, c.r, c.g, c.b, c.a);
+}
+static void rborde(int x, int y, int w, int h, int rad, Col c) {
+    roundedRectangleRGBA(ren, x, y, x + w - 1, y + h - 1, rad, c.r, c.g, c.b, c.a);
+}
+
+// cache de texturas de texto
+struct TKey { TTF_Font* f; Uint32 col; string s;
+    bool operator<(const TKey& o) const {
+        if (f != o.f) return f < o.f;
+        if (col != o.col) return col < o.col;
+        return s < o.s;
+    } };
+static std::map<TKey, SDL_Texture*> g_tcache;
+static std::map<TKey, SDL_Point> g_tsize;
+
+static SDL_Texture* tex_texto(TTF_Font* f, const string& s, Col c) {
+    Uint32 key = (c.r << 24) | (c.g << 16) | (c.b << 8) | c.a;
+    TKey k{f, key, s};
+    auto it = g_tcache.find(k);
+    if (it != g_tcache.end()) return it->second;
+    if (g_tcache.size() > 3000) {
+        for (auto& p : g_tcache) SDL_DestroyTexture(p.second);
+        g_tcache.clear(); g_tsize.clear();
+    }
+    SDL_Color sc{c.r, c.g, c.b, 255};
+    SDL_Surface* su = TTF_RenderUTF8_Blended(f, s.empty() ? " " : s.c_str(), sc);
+    if (!su) return nullptr;
+    SDL_Texture* t = SDL_CreateTextureFromSurface(ren, su);
+    g_tsize[k] = {su->w, su->h};
+    SDL_FreeSurface(su);
+    g_tcache[k] = t;
+    return t;
+}
+// align: 0=izq 1=centro 2=der
+static void texto(TTF_Font* f, const string& s, int x, int y, Col c, int align = 0, int maxw = 0) {
+    if (s.empty()) return;
+    SDL_Texture* t = tex_texto(f, s, c);
+    if (!t) return;
+    Uint32 key = (c.r << 24) | (c.g << 16) | (c.b << 8) | c.a;
+    SDL_Point sz = g_tsize[TKey{f, key, s}];
+    int w = sz.x, h = sz.y;
+    SDL_Rect src{0, 0, w, h};
+    if (maxw > 0 && w > maxw) { src.w = maxw; w = maxw; }
+    int dx = x;
+    if (align == 1) dx = x - w / 2;
+    else if (align == 2) dx = x - w;
+    SDL_Rect dst{dx, y, w, h};
+    SDL_RenderCopy(ren, t, &src, &dst);
+}
+static int ancho_texto(TTF_Font* f, const string& s) {
+    int w = 0, h = 0; TTF_SizeUTF8(f, s.c_str(), &w, &h); return w;
+}
+static string recorta(TTF_Font* f, const string& s, int maxw) {
+    if (ancho_texto(f, s) <= maxw) return s;
+    string r = s;
+    while (r.size() > 1 && ancho_texto(f, r + "...") > maxw) r.pop_back();
+    return r + "...";
+}
+
+// ------------------------------------------------------------------ zonas tocables
+struct Hit { SDL_Rect r; int kind; int data; };
+static std::vector<Hit> g_hits;
+enum { HK_TAB = 1, HK_ROW, HK_BTN };
+enum { BTN_GUARDAR = 1, BTN_SMASH, BTN_USER_PREV, BTN_USER_NEXT, BTN_NINTENDO, BTN_NEXTENDO, BTN_SACAR };
+static void hit(int x, int y, int w, int h, int kind, int data) { g_hits.push_back({{x, y, w, h}, kind, data}); }
+static int hit_en(int px, int py, int kind) {
+    for (int i = (int)g_hits.size() - 1; i >= 0; i--)
+        if (g_hits[i].kind == kind) {
+            SDL_Rect& r = g_hits[i].r;
+            if (px >= r.x && px < r.x + r.w && py >= r.y && py < r.y + r.h) return g_hits[i].data;
+        }
+    return -1;
+}
+
+// ------------------------------------------------------------------ estado UI
+enum Pantalla { P_PERSONAJES, P_MODS, P_PERFILES, P_PLUGINS, P_CHAR, P_SLOT };
+static int g_tab = 0;
+static Pantalla g_pant = P_PERSONAJES;
+static int g_sel = 0;
+static int g_scroll = 0;
+static string g_aviso;
+static Uint32 g_aviso_t = 0;
+static bool g_solo_activos = false;
+static string g_pj_actual;
+static int g_slot_actual = 0;
+
+static vector<string> g_pjs;
+static vector<int> g_lista_mods;
+static vector<int> g_cands;
+static vector<Problema> g_plug;
+
+static const char* TABS[] = {"Personajes", "Todos los mods", "Perfiles", "Plugins"};
+static const int NTABS = 4;
+
+static void avisar(const string& s) { g_aviso = s; g_aviso_t = SDL_GetTicks(); g_dirty = true; }
+
+static void recalcular_pjs() {
+    std::set<string> set;
+    for (auto& m : mods)
+        for (auto& s : m.slots) set.insert(s.first);
+    g_pjs.assign(set.begin(), set.end());
+    std::sort(g_pjs.begin(), g_pjs.end(), [](const string& a, const string& b) {
+        return strcasecmp(nombre_pj(a).c_str(), nombre_pj(b).c_str()) < 0;
+    });
+}
+static void recalcular_mods_lista() {
+    g_lista_mods.clear();
+    for (size_t i = 0; i < mods.size(); i++)
+        if (!g_solo_activos || marcados.count((int)i)) g_lista_mods.push_back((int)i);
+}
+
+// ------------------------------------------------------------------ geometria
+static const int Y_HEADER = 72, Y_STATUS = Y_HEADER + 36, Y_TABS = Y_STATUS + 40;
+static const int Y_LISTA = Y_TABS + 46, FILA = 40;
+static const int Y_FOOT = H - 46;
+static int filas_visibles() { return (Y_FOOT - 8 - Y_LISTA) / FILA; }
+
+static void asegurar_visible(int n) {
+    if (g_sel < 0) g_sel = 0;
+    if (n > 0 && g_sel >= n) g_sel = n - 1;
+    if (g_sel < 0) g_sel = 0;
+    int fv = filas_visibles();
+    if (g_sel < g_scroll) g_scroll = g_sel;
+    if (g_sel >= g_scroll + fv) g_scroll = g_sel - fv + 1;
+    if (g_scroll < 0) g_scroll = 0;
+}
+
+static string slots_txt(const Mod& m, const string& solo = "") {
+    std::map<string, vector<int>> por;
+    for (auto& s : m.slots)
+        if (solo.empty() || s.first == solo) por[s.first].push_back(s.second);
+    string r;
+    for (auto& p : por) {
+        if (!r.empty()) r += "  ";
+        if (solo.empty()) r += nombre_pj(p.first) + " ";
+        for (size_t i = 0; i < p.second.size(); i++) {
+            char b[8]; snprintf(b, sizeof b, "%sC%02d", i ? "," : "", p.second[i]); r += b;
+        }
+    }
+    return r;
+}
+
+// ------------------------------------------------------------------ piezas de UI
+static void dibujar_header() {
+    // foto de fondo (recorte superior, oscurecida y con tinte rojo) o degradado si no hay
+    if (g_fondo) {
+        SDL_Rect src{0, (int)(g_fondo_h * 0.18), g_fondo_w, (int)(g_fondo_h * 0.22)};
+        SDL_Rect dst{0, 0, W, Y_HEADER};
+        SDL_SetTextureColorMod(g_fondo, 150, 66, 60);   // oscurecer + tinte rojo
+        SDL_RenderCopy(ren, g_fondo, &src, &dst);
+    } else {
+        SDL_SetRenderDrawColor(ren, C_HEADER.r, C_HEADER.g, C_HEADER.b, 255);
+        SDL_Rect hr{0, 0, W, Y_HEADER}; SDL_RenderFillRect(ren, &hr);
+    }
+    // velo oscuro a la izquierda para que el texto se lea
+    SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
+    for (int x = 0; x < (int)(W * 0.7); x++) {
+        double t = (double)x / (W * 0.7);
+        Uint8 a = (Uint8)(170 * (1 - t));
+        SDL_SetRenderDrawColor(ren, C_FONDO.r, C_FONDO.g, C_FONDO.b, a);
+        SDL_RenderDrawLine(ren, x, 0, x, Y_HEADER);
+    }
+    SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
+    // logo de Smash
+    int lx = 20, lsz = 48;
+    if (g_logo) { SDL_Rect d{lx, (Y_HEADER - lsz) / 2, lsz, lsz}; SDL_RenderCopy(ren, g_logo, nullptr, &d); }
+    int tx = lx + (g_logo ? lsz + 14 : 0);
+    texto(f_big, "ULTIMATE MOD CHANGER", tx, 14, C_TXT, 0);
+    int tw = ancho_texto(f_big, "ULTIMATE MOD CHANGER");
+    texto(f_med, "by Jullz", tx, 46, C_ORO, 0);
+    (void)tw;
+    SDL_SetRenderDrawColor(ren, C_ORO.r, C_ORO.g, C_ORO.b, 255);
+    SDL_RenderDrawLine(ren, 0, Y_HEADER, W, Y_HEADER);
+}
+
+static void dibujar_status() {
+    int y = Y_HEADER + 8;
+    if (usuarios.empty()) return;
+    rbox(16, y, 34, 26, 6, C_PANEL2);
+    texto(f_med, "L", 33, y + 2, C_SUAVE, 1);
+    hit(16, y, 34, 26, HK_BTN, BTN_USER_PREV);
+    string u = usuarios[u_sel].nombre;
+    texto(f_med, recorta(f_med, u, 360), 58, y + 2, C_CIAN, 0);
+    int uw = std::min(360, ancho_texto(f_med, u));
+    rbox(58 + uw + 10, y, 34, 26, 6, C_PANEL2);
+    texto(f_med, "R", 58 + uw + 27, y + 2, C_SUAVE, 1);
+    hit(58 + uw + 10, y, 34, 26, HK_BTN, BTN_USER_NEXT);
+    string ed = "Editando: " + ws_editando + (cambios ? " *" : "");
+    texto(f_med, ed, 660, y + 2, cambios ? C_ROJO : C_TXT, 1);
+    string ac = "Smash carga: " + ws_activo;
+    texto(f_med, ac, W - 20, y + 2, C_VERDE, 2);
+}
+
+static void dibujar_tabs() {
+    int x = 16;
+    for (int i = 0; i < NTABS; i++) {
+        int tw = ancho_texto(f_med, TABS[i]) + 28;
+        bool act = (g_pant <= P_PLUGINS) ? (g_tab == i) : (i == 0);
+        if (act) rbox(x, Y_TABS, tw, 34, 8, C_PANEL2);
+        texto(f_med, TABS[i], x + 14, Y_TABS + 5, act ? C_ORO : C_SUAVE, 0);
+        if (act) {
+            SDL_SetRenderDrawColor(ren, C_ORO.r, C_ORO.g, C_ORO.b, 255);
+            SDL_RenderDrawLine(ren, x + 8, Y_TABS + 33, x + tw - 8, Y_TABS + 33);
+        }
+        hit(x, Y_TABS, tw, 34, HK_TAB, i);
+        x += tw + 8;
+    }
+    int bx = W - 16;
+    const char* b2 = "Abrir Smash";
+    int w2 = ancho_texto(f_med, b2) + 28;
+    bx -= w2; rbox(bx, Y_TABS, w2, 34, 8, C_PANEL2); texto(f_med, b2, bx + 14, Y_TABS + 5, C_TXT, 0);
+    hit(bx, Y_TABS, w2, 34, HK_BTN, BTN_SMASH);
+    bx -= 10;
+    const char* b1 = "Guardar";
+    int w1 = ancho_texto(f_med, b1) + 28;
+    bx -= w1; rbox(bx, Y_TABS, w1, 34, 8, cambios ? C_SELF : C_PANEL2);
+    texto(f_med, b1, bx + 14, Y_TABS + 5, C_TXT, 0);
+    hit(bx, Y_TABS, w1, 34, HK_BTN, BTN_GUARDAR);
+}
+
+static void panel_lista() { rbox(12, Y_LISTA - 6, W - 24, Y_FOOT - Y_LISTA, 10, C_PANEL); }
+
+static void fila_fondo(int iv, int fr, bool sel) {
+    int y = Y_LISTA + iv * FILA;
+    Col c = (fr % 2) ? C_PAR : C_PANEL;
+    if (sel) c = C_SELF;
+    box(18, y, W - 36, FILA - 2, c);
+    if (sel) { SDL_SetRenderDrawColor(ren, C_ORO.r, C_ORO.g, C_ORO.b, 255);
+               SDL_Rect b{18, y, 4, FILA - 2}; SDL_RenderFillRect(ren, &b); }
+}
+
+static void scrollbar(int total) {
+    int fv = filas_visibles();
+    if (total <= fv) return;
+    int trackx = W - 22, tracky = Y_LISTA, trackh = fv * FILA;
+    box(trackx, tracky, 5, trackh, C_PANEL2);
+    int th = std::max(24, trackh * fv / total);
+    int ty = tracky + (trackh - th) * g_scroll / std::max(1, total - fv);
+    rbox(trackx, ty, 5, th, 2, C_BORDE);
+}
+
+static void dibujar_footer(const string& ayuda) {
+    SDL_SetRenderDrawColor(ren, C_BORDE.r, C_BORDE.g, C_BORDE.b, 255);
+    SDL_RenderDrawLine(ren, 0, Y_FOOT, W, Y_FOOT);
+    texto(f_sml, ayuda, 18, Y_FOOT + 10, C_SUAVE, 0);
+    if (!g_aviso.empty() && SDL_GetTicks() - g_aviso_t < 6000)
+        texto(f_sml, g_aviso, W - 18, Y_FOOT + 10, C_ORO, 2);
+}
+
+// ------------------------------------------------------------------ pantallas
+static void pant_personajes() {
+    asegurar_visible((int)g_pjs.size());
+    auto occ = ocupacion();
+    int fv = filas_visibles();
+    for (int i = 0; i < fv && g_scroll + i < (int)g_pjs.size(); i++) {
+        int idx = g_scroll + i;
+        const string& pj = g_pjs[idx];
+        bool sel = idx == g_sel;
+        fila_fondo(i, idx, sel);
+        int y = Y_LISTA + i * FILA + 9;
+        int activos = 0; bool choque = false;
+        for (int s = 0; s < 8; s++) {
+            auto it = occ.find({pj, s});
+            if (it != occ.end() && !it->second.empty()) activos++;
+            if (it != occ.end() && it->second.size() > 1) choque = true;
+        }
+        texto(f_med, recorta(f_med, nombre_pj(pj) + "  (" + pj + ")", 520), 34, y, sel ? C_TXT : (choque ? C_ROJO : C_TXT), 0);
+        char b[48]; snprintf(b, sizeof b, "%d/8 slots con mod", activos);
+        texto(f_med, b, W - 60, y, sel ? C_TXT : C_SUAVE, 2);
+        hit(18, Y_LISTA + i * FILA, W - 36, FILA - 2, HK_ROW, idx);
+    }
+    scrollbar((int)g_pjs.size());
+    dibujar_footer("A / toque: abrir personaje     L/R: cambiar usuario     + : guardar y salir");
+}
+
+static void pant_mods() {
+    recalcular_mods_lista();
+    asegurar_visible((int)g_lista_mods.size());
+    int fv = filas_visibles();
+    for (int i = 0; i < fv && g_scroll + i < (int)g_lista_mods.size(); i++) {
+        int idx = g_scroll + i;
+        int mi = g_lista_mods[idx];
+        bool sel = idx == g_sel, on = marcados.count(mi), ch = en_choque(mi);
+        fila_fondo(i, idx, sel);
+        int y = Y_LISTA + i * FILA;
+        rborde(36, y + 8, 22, 22, 4, on ? C_VERDE : C_BORDE);
+        if (on) texto(f_med, "x", 47, y + 7, ch ? C_ROJO : C_VERDE, 1);
+        Col cn = sel ? C_TXT : (on ? (ch ? C_ROJO : C_VERDE) : C_SUAVE);
+        string nm = mods[mi].nombre + (mods[mi].tiene_plugin ? "  [plugin]" : "");
+        texto(f_med, recorta(f_med, nm, 740), 72, y + 9, cn, 0);
+        texto(f_sml, recorta(f_sml, slots_txt(mods[mi]), 330), W - 60, y + 11, sel ? C_TXT : C_SUAVE, 2);
+        hit(18, y, W - 36, FILA - 2, HK_ROW, idx);
+    }
+    scrollbar((int)g_lista_mods.size());
+    char info[80]; snprintf(info, sizeof info, "%zu activos de %zu   (rojo = choca)", marcados.size(), mods.size());
+    dibujar_footer(string("A / toque: prender-apagar     X: ") + (g_solo_activos ? "ver todos" : "solo activos") + "     " + info);
+}
+
+static void pant_perfiles() {
+    asegurar_visible((int)workspaces.size());
+    int fv = filas_visibles();
+    for (int i = 0; i < fv && g_scroll + i < (int)workspaces.size(); i++) {
+        int idx = g_scroll + i;
+        auto& w = workspaces[idx];
+        bool sel = idx == g_sel;
+        fila_fondo(i, idx, sel);
+        int y = Y_LISTA + i * FILA + 9;
+        int cnt = (int)json_numeros(leer(usuarios[u_sel].carpeta + "/" + w.second)).size();
+        texto(f_med, recorta(f_med, w.first, 420), 34, y, C_TXT, 0);
+        char b[40]; snprintf(b, sizeof b, "%d mods", cnt);
+        texto(f_med, b, 520, y, sel ? C_TXT : C_SUAVE, 0);
+        if (w.first == ws_activo) texto(f_med, "lo carga Smash", 700, y, C_VERDE, 0);
+        if (w.first == ws_editando) texto(f_med, "editando", W - 60, y, C_ORO, 2);
+        hit(18, Y_LISTA + i * FILA, W - 36, FILA - 2, HK_ROW, idx);
+    }
+    scrollbar((int)workspaces.size());
+    dibujar_footer("A: editar este perfil     Y: editar + que Smash lo cargue     B: volver");
+}
+
+static void pant_plugins() {
+    g_plug = revisar_plugins();
+    int y = Y_LISTA + 4;
+    texto(f_med, "Modo online actual: ", 30, y, C_SUAVE, 0);
+    texto(f_med, modo_actual(), 30 + ancho_texto(f_med, "Modo online actual: "), y, C_CIAN, 0);
+    y += 44;
+    if (g_plug.empty()) texto(f_med, "Carpeta de plugins limpia.", 30, y, C_VERDE, 0);
+    else {
+        texto(f_med, "Archivos que pueden botar el juego:", 30, y, C_ROJO, 0);
+        y += 36;
+        for (auto& p : g_plug) {
+            rbox(24, y, W - 48, 48, 8, C_PAR);
+            texto(f_med, recorta(f_med, p.archivo, W - 120), 36, y + 4, C_TXT, 0);
+            texto(f_sml, recorta(f_sml, p.motivo, W - 120), 36, y + 26, C_SUAVE, 0);
+            y += 56;
+        }
+    }
+    int by = Y_FOOT - 56, x = 24;
+    auto btn = [&](int w, const char* t, Col c, int id) {
+        rbox(x, by, w, 40, 8, c); texto(f_med, t, x + w / 2, by + 8, C_TXT, 1);
+        hit(x, by, w, 40, HK_BTN, id); x += w + 12;
+    };
+    if (!g_plug.empty()) btn(230, "Sacar los problemas", C_SELF, BTN_SACAR);
+    btn(280, "Modo NINTENDO (P. Link)", C_PANEL2, BTN_NINTENDO);
+    btn(290, "Modo NEXTENDO (P. Mario)", C_PANEL2, BTN_NEXTENDO);
+    dibujar_footer("Toca un boton.     B: volver");
+}
+
+static void pant_char() {
+    auto occ = ocupacion();
+    texto(f_big, nombre_pj(g_pj_actual) + "  (" + g_pj_actual + ")", 30, Y_LISTA - 2, C_ORO, 0);
+    int y0 = Y_LISTA + 44;
+    for (int s = 0; s < 8; s++) {
+        bool sel = s == g_sel;
+        int y = y0 + s * 46;
+        box(24, y, W - 48, 42, sel ? C_SELF : (s % 2 ? C_PAR : C_PANEL2));
+        if (sel) { SDL_SetRenderDrawColor(ren, C_ORO.r, C_ORO.g, C_ORO.b, 255);
+                   SDL_Rect b{24, y, 4, 42}; SDL_RenderFillRect(ren, &b); }
+        char cs[6]; snprintf(cs, sizeof cs, "C%02d", s);
+        texto(f_med, cs, 40, y + 9, C_ORO, 0);
+        auto& v = occ[{g_pj_actual, s}];
+        if (v.empty()) texto(f_med, "(original del juego)", 110, y + 9, C_SUAVE, 0);
+        else if (v.size() == 1) texto(f_med, recorta(f_med, mods[v[0]].nombre, W - 200), 110, y + 9, C_VERDE, 0);
+        else {
+            string j; for (int i : v) j += (j.empty() ? "" : " | ") + mods[i].nombre;
+            texto(f_med, "CHOQUE: " + recorta(f_med, j, W - 280), 110, y + 9, C_ROJO, 0);
+        }
+        hit(24, y, W - 48, 42, HK_ROW, s);
+    }
+    dibujar_footer("A / toque: elegir mod del slot     Y: dejar original     B: volver");
+}
+
+static void pant_slot() {
+    g_cands.clear();
+    for (size_t i = 0; i < mods.size(); i++)
+        if (mods[i].slots.count({g_pj_actual, g_slot_actual})) g_cands.push_back((int)i);
+    int total = (int)g_cands.size() + 1;
+    asegurar_visible(total);
+    char t[80]; snprintf(t, sizeof t, "%s  C%02d  -  elige un mod", nombre_pj(g_pj_actual).c_str(), g_slot_actual);
+    texto(f_med, t, 30, Y_LISTA - 2, C_ORO, 0);
+    int fv = filas_visibles() - 1, base = Y_LISTA + 36;
+    for (int i = 0; i < fv && g_scroll + i < total; i++) {
+        int idx = g_scroll + i; bool sel = idx == g_sel;
+        int y = base + i * FILA;
+        box(24, y, W - 48, FILA - 2, sel ? C_SELF : (idx % 2 ? C_PAR : C_PANEL));
+        if (sel) { SDL_SetRenderDrawColor(ren, C_ORO.r, C_ORO.g, C_ORO.b, 255);
+                   SDL_Rect b{24, y, 4, FILA - 2}; SDL_RenderFillRect(ren, &b); }
+        if (idx == 0) texto(f_med, "(original del juego)", 40, y + 9, sel ? C_TXT : C_SUAVE, 0);
+        else {
+            int mi = g_cands[idx - 1];
+            bool on = marcados.count(mi);
+            texto(f_med, on ? "[x]" : "[ ]", 40, y + 9, on ? C_VERDE : C_SUAVE, 0);
+            texto(f_med, recorta(f_med, mods[mi].nombre, W - 220), 90, y + 9, sel ? C_TXT : (on ? C_VERDE : C_TXT), 0);
+            texto(f_sml, recorta(f_sml, slots_txt(mods[mi], g_pj_actual), 160), W - 60, y + 11, C_SUAVE, 2);
+        }
+        hit(24, y, W - 48, FILA - 2, HK_ROW, idx);
+    }
+    scrollbar(total);
+    dibujar_footer("A / toque: poner este     B: volver     (si ocupa varios slots, se asigna en todos)");
+}
+
+// ------------------------------------------------------------------ acciones
+static bool guardar_ui() {
+    bool ok = guardar();
+    avisar(ok ? "Guardado '" + ws_editando + "' (" + std::to_string(marcados.size()) + " mods)."
+             : "ERROR: no pude guardar el perfil.");
+    return ok;
+}
+static void elegir_mod_slot(int idx) {
+    for (int c : g_cands) marcados.erase(c);
+    if (idx > 0) {
+        int m = g_cands[idx - 1];
+        for (auto& s : mods[m].slots) {
+            if (s.first != g_pj_actual) continue;
+            for (size_t i = 0; i < mods.size(); i++)
+                if ((int)i != m && mods[i].slots.count(s)) marcados.erase((int)i);
+        }
+        marcados.insert(m);
+    }
+    cambios = true;
+    g_pant = P_CHAR; g_sel = g_slot_actual; g_scroll = 0;
+}
+static void entrar_tab(int i) { g_tab = i; g_sel = 0; g_scroll = 0; g_pant = (Pantalla)i; }
+
+static int lista_total() {
+    switch (g_pant) {
+        case P_PERSONAJES: return (int)g_pjs.size();
+        case P_MODS: recalcular_mods_lista(); return (int)g_lista_mods.size();
+        case P_PERFILES: return (int)workspaces.size();
+        case P_CHAR: return 8;
+        case P_SLOT: { int n = 0; for (auto& m : mods) if (m.slots.count({g_pj_actual, g_slot_actual})) n++; return n + 1; }
+        default: return 0;
+    }
+}
+
+static void activar_fila(int idx) {
+    if (g_pant == P_PERSONAJES) {
+        if (idx < (int)g_pjs.size()) { g_pj_actual = g_pjs[idx]; g_pant = P_CHAR; g_sel = 0; g_scroll = 0; }
+    } else if (g_pant == P_MODS) {
+        recalcular_mods_lista();
+        if (idx < (int)g_lista_mods.size()) {
+            int mi = g_lista_mods[idx];
+            if (marcados.count(mi)) marcados.erase(mi); else marcados.insert(mi);
+            cambios = true;
+        }
+    } else if (g_pant == P_PERFILES) {
+        if (idx < (int)workspaces.size()) { cargar_ws(workspaces[idx].first); avisar("Editando '" + ws_editando + "'."); }
+    } else if (g_pant == P_CHAR) {
+        g_slot_actual = idx; g_pant = P_SLOT; g_sel = 0; g_scroll = 0;
+    } else if (g_pant == P_SLOT) {
+        elegir_mod_slot(idx);
+    }
+}
+
+static void accion_boton(int id) {
+    switch (id) {
+        case BTN_GUARDAR: guardar_ui(); break;
+        case BTN_SMASH:
+            if (cambios) guardar_ui();
+            if (ws_activo != ws_editando) { activar_ws(ws_editando); avisar("Smash cargara '" + ws_editando + "'."); }
+            { Result rc = appletRequestLaunchApplication(0x01006A800016E000ULL, NULL);
+              if (R_FAILED(rc)) avisar("Guardado. Abre Smash tu mismo (no puedo lanzarlo desde aqui)."); }
+            break;
+        case BTN_USER_PREV: case BTN_USER_NEXT:
+            if (usuarios.size() > 1) {
+                int nu = (u_sel + (id == BTN_USER_NEXT ? 1 : (int)usuarios.size() - 1)) % (int)usuarios.size();
+                cargar_usuario(nu); recalcular_pjs(); g_sel = 0; g_scroll = 0;
+                avisar("Usuario: " + usuarios[u_sel].nombre);
+            }
+            break;
+        case BTN_NINTENDO: avisar(cambiar_modo(false)); break;
+        case BTN_NEXTENDO: avisar(cambiar_modo(true)); break;
+        case BTN_SACAR: { int n = sacar_plugins(g_plug); avisar(std::to_string(n) + " archivo(s) a _REVISAR_Y_BORRAR."); } break;
+    }
+}
+
+static void render() {
+    g_hits.clear();
+    box(0, 0, W, H, C_FONDO);
+    dibujar_header();
+    dibujar_status();
+    dibujar_tabs();
+    if (g_pant != P_PLUGINS) panel_lista();
+    switch (g_pant) {
+        case P_PERSONAJES: pant_personajes(); break;
+        case P_MODS: pant_mods(); break;
+        case P_PERFILES: pant_perfiles(); break;
+        case P_PLUGINS: pant_plugins(); break;
+        case P_CHAR: pant_char(); break;
+        case P_SLOT: pant_slot(); break;
+    }
+    SDL_RenderPresent(ren);
+}
+
+int main(int, char**) {
+    romfsInit();
+    SDL_Init(SDL_INIT_VIDEO);
+    TTF_Init();
+    SDL_Window* win = SDL_CreateWindow("UMC", 0, 0, W, H, 0);
+    ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
+    SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "1");
+    IMG_Init(IMG_INIT_JPG | IMG_INIT_PNG);
+    f_big = TTF_OpenFont("romfs:/font_bold.ttf", 30);
+    f_med = TTF_OpenFont("romfs:/font_bold.ttf", 21);
+    f_sml = TTF_OpenFont("romfs:/font.ttf", 18);
+    g_fondo = cargar_img("romfs:/fondo.jpg", &g_fondo_w, &g_fondo_h);
+    g_logo = cargar_img("romfs:/logo.png", &g_logo_w, &g_logo_h);
+
+    padConfigureInput(1, HidNpadStyleSet_NpadStandard);
+    PadState pad; padInitializeDefault(&pad);
+    hidInitializeTouchScreen();
+
+    bool datos_ok = false;
+    cargar_usuarios();
+    if (!usuarios.empty()) {
+        cargar_mods(nullptr);
+        cargar_usuario(0);
+        for (size_t i = 0; i < usuarios.size(); i++)
+            if (usuarios[i].carpeta.find("1152921504611340241") != string::npos) { cargar_usuario((int)i); break; }
+        recalcular_pjs();
+        datos_ok = true;
+        if (!revisar_plugins().empty()) avisar("OJO: hay archivos raros en Plugins que pueden botar el juego.");
+    }
+
+    int tx0 = 0, ty0 = 0, scroll0 = 0; bool drag = false, touching = false;
+    static int rep = 0;
+
+    while (appletMainLoop()) {
+        padUpdate(&pad);
+        u64 kd = padGetButtonsDown(&pad);
+        u64 kh = padGetButtons(&pad);
+
+        if (!datos_ok) {
+            box(0, 0, W, H, C_FONDO); dibujar_header();
+            texto(f_med, "No encontre la configuracion de ARCropolis en la SD.", 40, 200, C_TXT, 0);
+            texto(f_med, "Abre Smash una vez con mods para que se cree, y vuelve a entrar.", 40, 244, C_SUAVE, 0);
+            texto(f_med, "+ para salir", 40, 300, C_ORO, 0);
+            SDL_RenderPresent(ren);
+            if (kd & HidNpadButton_Plus) break;
+            svcSleepThread(60000000ULL);
+            continue;
+        }
+
+        int total = lista_total();
+        u64 dirs = HidNpadButton_AnyUp | HidNpadButton_AnyDown;
+        u64 kdir = kd;
+        if (kh & dirs) { rep++; if (rep > 18 && rep % 3 == 0) kdir |= (kh & dirs); } else rep = 0;
+
+        if (kdir & HidNpadButton_AnyUp) { g_sel--; g_dirty = true; }
+        if (kdir & HidNpadButton_AnyDown) { g_sel++; g_dirty = true; }
+        if (total) { if (g_sel < 0) g_sel = total - 1; if (g_sel >= total) g_sel = 0; }
+        else g_sel = 0;
+
+        if (kd & HidNpadButton_AnyLeft) { if (g_pant <= P_PLUGINS && g_tab > 0) entrar_tab(g_tab - 1); g_dirty = true; }
+        if (kd & HidNpadButton_AnyRight) { if (g_pant <= P_PLUGINS && g_tab < NTABS - 1) entrar_tab(g_tab + 1); g_dirty = true; }
+        if (kd & HidNpadButton_A) { if (total) activar_fila(g_sel); g_dirty = true; }
+        if (kd & HidNpadButton_B) {
+            if (g_pant == P_SLOT) { g_pant = P_CHAR; g_sel = g_slot_actual; g_scroll = 0; }
+            else if (g_pant == P_CHAR) { g_pant = P_PERSONAJES; g_tab = 0; g_scroll = 0; }
+            g_dirty = true;
+        }
+        if (kd & HidNpadButton_X) { if (g_pant == P_MODS) { g_solo_activos = !g_solo_activos; g_sel = 0; g_scroll = 0; } g_dirty = true; }
+        if (kd & HidNpadButton_Y) {
+            if (g_pant == P_PERFILES && total) {
+                cargar_ws(workspaces[g_sel].first);
+                avisar(activar_ws(ws_editando) ? "Smash cargara '" + ws_editando + "'." : "No pude activar.");
+            } else if (g_pant == P_CHAR) {
+                for (size_t i = 0; i < mods.size(); i++)
+                    if (mods[i].slots.count({g_pj_actual, g_sel})) marcados.erase((int)i);
+                cambios = true;
+            }
+            g_dirty = true;
+        }
+        if ((kd & HidNpadButton_L) || (kd & HidNpadButton_R)) {
+            if (usuarios.size() > 1) accion_boton((kd & HidNpadButton_R) ? BTN_USER_NEXT : BTN_USER_PREV);
+            g_dirty = true;
+        }
+        if (kd & HidNpadButton_Plus) { if (cambios) guardar_ui(); break; }
+
+        // touch
+        HidTouchScreenState ts;
+        if (hidGetTouchScreenStates(&ts, 1) && ts.count > 0) {
+            int cx = ts.touches[0].x, cy = ts.touches[0].y;
+            if (!touching) { touching = true; tx0 = cx; ty0 = cy; drag = false; scroll0 = g_scroll; }
+            else if (abs(cy - ty0) > 12) {
+                drag = true;
+                int fv = filas_visibles();
+                g_scroll = scroll0 + (ty0 - cy) / FILA;
+                if (g_scroll < 0) g_scroll = 0;
+                if (g_scroll > std::max(0, total - fv)) g_scroll = std::max(0, total - fv);
+                g_dirty = true;
+            }
+        } else if (touching) {
+            touching = false;
+            if (!drag) {
+                int tb = hit_en(tx0, ty0, HK_TAB), bt = hit_en(tx0, ty0, HK_BTN), rw = hit_en(tx0, ty0, HK_ROW);
+                if (tb >= 0 && g_pant <= P_PLUGINS) entrar_tab(tb);
+                else if (bt >= 0) accion_boton(bt);
+                else if (rw >= 0) { g_sel = rw; activar_fila(rw); }
+                g_dirty = true;
+            }
+        }
+
+        asegurar_visible(lista_total());
+        if (g_dirty) { render(); g_dirty = false; }
+        else svcSleepThread(16000000ULL);
+    }
+
+    SDL_DestroyRenderer(ren);
+    SDL_DestroyWindow(win);
+    IMG_Quit();
+    TTF_Quit();
+    SDL_Quit();
+    romfsExit();
+    return 0;
+}

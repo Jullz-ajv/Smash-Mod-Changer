@@ -57,6 +57,44 @@ static void rborde(int x, int y, int w, int h, int rad, Col c) {
     roundedRectangleRGBA(ren, x, y, x + w - 1, y + h - 1, rad, c.r, c.g, c.b, c.a);
 }
 
+// ---- piezas suaves estilo Smash (degradados + paralelogramos con anti-alias) ----
+static Uint8 mix8(Uint8 a, Uint8 b, double t) { return (Uint8)(a + (b - a) * t); }
+static Col mezcla(Col a, Col b, double t) { return {mix8(a.r,b.r,t), mix8(a.g,b.g,t), mix8(a.b,b.b,t), 255}; }
+
+static void grad_v(int x, int y, int w, int h, Col top, Col bot) {
+    for (int i = 0; i < h; i++) {
+        double t = h > 1 ? (double)i / (h - 1) : 0;
+        Col c = mezcla(top, bot, t);
+        SDL_SetRenderDrawColor(ren, c.r, c.g, c.b, 255);
+        SDL_RenderDrawLine(ren, x, y + i, x + w - 1, y + i);
+    }
+}
+// paralelogramo: lado superior corrido 'sk' px a la derecha (inclinacion tipo Smash)
+static void para(int x, int y, int w, int h, int sk, Col c) {
+    Sint16 vx[4] = {(Sint16)(x + sk), (Sint16)(x + w + sk), (Sint16)(x + w), (Sint16)x};
+    Sint16 vy[4] = {(Sint16)y, (Sint16)y, (Sint16)(y + h), (Sint16)(y + h)};
+    filledPolygonRGBA(ren, vx, vy, 4, c.r, c.g, c.b, c.a);
+    aapolygonRGBA(ren, vx, vy, 4, c.r, c.g, c.b, c.a);
+}
+static void para_borde(int x, int y, int w, int h, int sk, Col c) {
+    Sint16 vx[4] = {(Sint16)(x + sk), (Sint16)(x + w + sk), (Sint16)(x + w), (Sint16)x};
+    Sint16 vy[4] = {(Sint16)y, (Sint16)y, (Sint16)(y + h), (Sint16)(y + h)};
+    aapolygonRGBA(ren, vx, vy, 4, c.r, c.g, c.b, c.a);
+}
+// paralelogramo con relleno en degradado vertical (recortado a la forma)
+static void para_grad(int x, int y, int w, int h, int sk, Col top, Col bot) {
+    SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
+    for (int i = 0; i < h; i++) {
+        double t = h > 1 ? (double)i / (h - 1) : 0;
+        Col c = mezcla(top, bot, t);
+        double f = 1.0 - (double)i / h;      // arriba corrido, abajo recto
+        int xs = x + (int)(sk * f), xe = x + w + (int)(sk * f);
+        SDL_SetRenderDrawColor(ren, c.r, c.g, c.b, 255);
+        SDL_RenderDrawLine(ren, xs, y + i, xe, y + i);
+    }
+    para_borde(x, y, w, h, sk, bot);
+}
+
 // cache de texturas de texto
 struct TKey { TTF_Font* f; Uint32 col; string s;
     bool operator<(const TKey& o) const {
@@ -245,42 +283,51 @@ static void dibujar_status() {
     texto(f_med, ac, W - 20, y + 2, C_VERDE, 2);
 }
 
+static const int SK = 12;   // inclinacion comun
 static void dibujar_tabs() {
-    int x = 16;
+    int x = 16, H34 = 34;
     for (int i = 0; i < NTABS; i++) {
-        int tw = ancho_texto(f_med, TABS[i]) + 28;
+        int tw = ancho_texto(f_med, TABS[i]) + 30;
         bool act = (g_pant <= P_PLUGINS) ? (g_tab == i) : (i == 0);
-        if (act) rbox(x, Y_TABS, tw, 34, 8, C_PANEL2);
-        texto(f_med, TABS[i], x + 14, Y_TABS + 5, act ? C_ORO : C_SUAVE, 0);
         if (act) {
-            SDL_SetRenderDrawColor(ren, C_ORO.r, C_ORO.g, C_ORO.b, 255);
-            SDL_RenderDrawLine(ren, x + 8, Y_TABS + 33, x + tw - 8, Y_TABS + 33);
+            para_grad(x, Y_TABS, tw, H34, SK, C_ORO, {0xcf, 0x89, 0x1c, 255});
+            texto(f_med, TABS[i], x + SK + 12, Y_TABS + 5, {0x20, 0x14, 0x08, 255}, 0);
+        } else {
+            para(x, Y_TABS, tw, H34, SK, C_PANEL);
+            para_borde(x, Y_TABS, tw, H34, SK, C_BORDE);
+            texto(f_med, TABS[i], x + SK + 12, Y_TABS + 5, C_SUAVE, 0);
         }
-        hit(x, Y_TABS, tw, 34, HK_TAB, i);
-        x += tw + 8;
+        hit(x, Y_TABS, tw + SK, H34, HK_TAB, i);
+        x += tw + SK + 6;
     }
     int bx = W - 16;
     const char* b2 = "Abrir Smash";
-    int w2 = ancho_texto(f_med, b2) + 28;
-    bx -= w2; rbox(bx, Y_TABS, w2, 34, 8, C_PANEL2); texto(f_med, b2, bx + 14, Y_TABS + 5, C_TXT, 0);
-    hit(bx, Y_TABS, w2, 34, HK_BTN, BTN_SMASH);
+    int w2 = ancho_texto(f_med, b2) + 30;
+    bx -= w2 + SK; para(bx, Y_TABS, w2, H34, SK, C_PANEL2); para_borde(bx, Y_TABS, w2, H34, SK, C_BORDE);
+    texto(f_med, b2, bx + SK + 12, Y_TABS + 5, C_TXT, 0);
+    hit(bx, Y_TABS, w2 + SK, H34, HK_BTN, BTN_SMASH);
     bx -= 10;
     const char* b1 = "Guardar";
-    int w1 = ancho_texto(f_med, b1) + 28;
-    bx -= w1; rbox(bx, Y_TABS, w1, 34, 8, cambios ? C_SELF : C_PANEL2);
-    texto(f_med, b1, bx + 14, Y_TABS + 5, C_TXT, 0);
-    hit(bx, Y_TABS, w1, 34, HK_BTN, BTN_GUARDAR);
+    int w1 = ancho_texto(f_med, b1) + 30;
+    bx -= w1 + SK;
+    if (cambios) para_grad(bx, Y_TABS, w1, H34, SK, {0xd0, 0x3a, 0x34, 255}, {0x8c, 0x22, 0x1e, 255});
+    else { para(bx, Y_TABS, w1, H34, SK, C_PANEL2); para_borde(bx, Y_TABS, w1, H34, SK, C_BORDE); }
+    texto(f_med, b1, bx + SK + 12, Y_TABS + 5, C_TXT, 0);
+    hit(bx, Y_TABS, w1 + SK, H34, HK_BTN, BTN_GUARDAR);
 }
 
 static void panel_lista() { rbox(12, Y_LISTA - 6, W - 24, Y_FOOT - Y_LISTA, 10, C_PANEL); }
 
 static void fila_fondo(int iv, int fr, bool sel) {
-    int y = Y_LISTA + iv * FILA;
-    Col c = (fr % 2) ? C_PAR : C_PANEL;
-    if (sel) c = C_SELF;
-    box(18, y, W - 36, FILA - 2, c);
-    if (sel) { SDL_SetRenderDrawColor(ren, C_ORO.r, C_ORO.g, C_ORO.b, 255);
-               SDL_Rect b{18, y, 4, FILA - 2}; SDL_RenderFillRect(ren, &b); }
+    int y = Y_LISTA + iv * FILA, w = W - 44, sk = 9;
+    if (sel) {
+        para_grad(20, y, w, FILA - 2, sk, {0xc9, 0x33, 0x2e, 255}, {0x72, 0x1b, 0x18, 255});
+        para_borde(20, y, w, FILA - 2, sk, C_ORO);
+        para(12, y, 10, FILA - 2, 6, C_ORO);            // acento dorado inclinado
+    } else {
+        Col c = (fr % 2) ? C_PAR : C_PANEL;
+        para(20, y, w, FILA - 2, sk, c);
+    }
 }
 
 static void scrollbar(int total) {
@@ -406,11 +453,12 @@ static void pant_char() {
     for (int s = 0; s < 8; s++) {
         bool sel = s == g_sel;
         int y = y0 + s * 46;
-        box(24, y, W - 48, 42, sel ? C_SELF : (s % 2 ? C_PAR : C_PANEL2));
-        if (sel) { SDL_SetRenderDrawColor(ren, C_ORO.r, C_ORO.g, C_ORO.b, 255);
-                   SDL_Rect b{24, y, 4, 42}; SDL_RenderFillRect(ren, &b); }
+        if (sel) { para_grad(24, y, W - 60, 42, 11, {0xc9, 0x33, 0x2e, 255}, {0x72, 0x1b, 0x18, 255});
+                   para_borde(24, y, W - 60, 42, 11, C_ORO); para(16, y, 10, 42, 6, C_ORO); }
+        else para(24, y, W - 60, 42, 11, s % 2 ? C_PAR : C_PANEL2);
         char cs[6]; snprintf(cs, sizeof cs, "C%02d", s);
-        texto(f_med, cs, 40, y + 9, C_ORO, 0);
+        para(44, y + 7, 52, 28, 7, sel ? Col{0xf7, 0xc8, 0x4a, 255} : C_PANEL);
+        texto(f_med, cs, 77, y + 11, sel ? Col{0x20, 0x14, 0x08, 255} : C_ORO, 1);
         auto& v = occ[{g_pj_actual, s}];
         if (v.empty()) texto(f_med, "(original del juego)", 110, y + 9, C_SUAVE, 0);
         else if (v.size() == 1) texto(f_med, recorta(f_med, mods[v[0]].nombre, W - 200), 110, y + 9, C_VERDE, 0);
@@ -435,9 +483,9 @@ static void pant_slot() {
     for (int i = 0; i < fv && g_scroll + i < total; i++) {
         int idx = g_scroll + i; bool sel = idx == g_sel;
         int y = base + i * FILA;
-        box(24, y, W - 48, FILA - 2, sel ? C_SELF : (idx % 2 ? C_PAR : C_PANEL));
-        if (sel) { SDL_SetRenderDrawColor(ren, C_ORO.r, C_ORO.g, C_ORO.b, 255);
-                   SDL_Rect b{24, y, 4, FILA - 2}; SDL_RenderFillRect(ren, &b); }
+        if (sel) { para_grad(24, y, W - 60, FILA - 2, 9, {0xc9, 0x33, 0x2e, 255}, {0x72, 0x1b, 0x18, 255});
+                   para_borde(24, y, W - 60, FILA - 2, 9, C_ORO); para(16, y, 10, FILA - 2, 6, C_ORO); }
+        else para(24, y, W - 60, FILA - 2, 9, idx % 2 ? C_PAR : C_PANEL);
         if (idx == 0) texto(f_med, "(original del juego)", 40, y + 9, sel ? C_TXT : C_SUAVE, 0);
         else {
             int mi = g_cands[idx - 1];
@@ -527,9 +575,22 @@ static void accion_boton(int id) {
     }
 }
 
+static void fondo_pantalla() {
+    grad_v(0, 0, W, H, {0x10, 0x12, 0x1b, 255}, {0x06, 0x07, 0x0b, 255});
+    // franjas diagonales rojas muy sutiles (onda Smash)
+    SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
+    for (int k = 0; k < 3; k++) {
+        int bx = (int)(W * (0.30 + 0.26 * k));
+        Sint16 vx[4] = {(Sint16)bx, (Sint16)(bx + 60), (Sint16)(bx + 60 + 220), (Sint16)(bx + 220)};
+        Sint16 vy[4] = {(Sint16)H, (Sint16)H, 0, 0};
+        filledPolygonRGBA(ren, vx, vy, 4, 0xb0, 0x2a, 0x26, 14);
+    }
+    SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
+}
+
 static void render() {
     g_hits.clear();
-    box(0, 0, W, H, C_FONDO);
+    fondo_pantalla();
     dibujar_header();
     dibujar_status();
     dibujar_tabs();
@@ -556,6 +617,10 @@ int main(int, char**) {
     f_big = TTF_OpenFont("romfs:/font_bold.ttf", 30);
     f_med = TTF_OpenFont("romfs:/font_bold.ttf", 21);
     f_sml = TTF_OpenFont("romfs:/font.ttf", 18);
+    for (TTF_Font* f : {f_big, f_med, f_sml}) if (f) {
+        TTF_SetFontHinting(f, TTF_HINTING_LIGHT);   // bordes mas suaves
+        TTF_SetFontKerning(f, 1);
+    }
     g_fondo = cargar_img("romfs:/fondo.jpg", &g_fondo_w, &g_fondo_h);
     g_logo = cargar_img("romfs:/logo.png", &g_logo_w, &g_logo_h);
 
@@ -584,7 +649,7 @@ int main(int, char**) {
         u64 kh = padGetButtons(&pad);
 
         if (!datos_ok) {
-            box(0, 0, W, H, C_FONDO); dibujar_header();
+            fondo_pantalla(); dibujar_header();
             texto(f_med, "No encontre la configuracion de ARCropolis en la SD.", 40, 200, C_TXT, 0);
             texto(f_med, "Abre Smash una vez con mods para que se cree, y vuelve a entrar.", 40, 244, C_SUAVE, 0);
             texto(f_med, "+ para salir", 40, 300, C_ORO, 0);
