@@ -572,7 +572,7 @@ static void random_loadout() {
         for (auto& s : mods[m].slots) lleno.insert(s);
     }
     cambios = true;
-    avisar("Loadout aleatorio listo. Guarda para aplicar.");
+    avisar(g_idioma == L_ES ? "Loadout aleatorio listo. Guarda para aplicar." : "Random loadout ready. Save to apply.");
 }
 
 // grilla de personajes (estilo CSS de Smash)
@@ -845,8 +845,8 @@ static void pant_slot() {
 // ------------------------------------------------------------------ acciones
 static bool guardar_ui() {
     bool ok = guardar();
-    avisar(ok ? "Guardado '" + ws_editando + "' (" + std::to_string(marcados.size()) + " mods)."
-             : "ERROR: no pude guardar el perfil.");
+    if (g_idioma == L_ES) avisar(ok ? "Guardado '" + ws_editando + "' (" + std::to_string(marcados.size()) + " mods)." : "ERROR: no pude guardar el perfil.");
+    else avisar(ok ? "Saved '" + ws_editando + "' (" + std::to_string(marcados.size()) + " mods)." : "ERROR: could not save the profile.");
     return ok;
 }
 static void elegir_mod_slot(int idx) {
@@ -865,14 +865,14 @@ static void elegir_mod_slot(int idx) {
 }
 // Dejar un mod (que trae varios slots) SOLO en el slot actual: crea una copia reversible.
 static void dejar_un_slot_ui() {
-    if (g_sel <= 0 || g_sel - 1 >= (int)g_cands.size()) { avisar("Y: elige un mod de la lista (no 'original')."); return; }
+    if (g_sel <= 0 || g_sel - 1 >= (int)g_cands.size()) { avisar(g_idioma == L_ES ? "Y: elige un mod de la lista (no 'original')." : "Y: pick a mod from the list (not 'original')."); return; }
     int mi = g_cands[g_sel - 1];
-    if (mods[mi].slots.size() <= 1) { avisar("Ese mod ya trae un solo slot."); return; }
+    if (mods[mi].slots.size() <= 1) { avisar(g_idioma == L_ES ? "Ese mod ya trae un solo slot." : "That mod already has a single slot."); return; }
     std::set<string> activos_nom;
     for (int i : marcados) if (i >= 0 && i < (int)mods.size()) activos_nom.insert(mods[i].nombre);
     string origen = mods[mi].nombre;
     string copia = crear_mod_un_slot(origen, g_slot_actual);
-    if (copia.empty()) { avisar("No pude crear la copia de 1 slot."); return; }
+    if (copia.empty()) { avisar(g_idioma == L_ES ? "No pude crear la copia de 1 slot." : "Could not create the single-slot copy."); return; }
     cargar_mods(nullptr);
     recalcular_pjs();
     marcados.clear();
@@ -887,7 +887,7 @@ static void dejar_un_slot_ui() {
         cambios = true;
     }
     char cs[6]; snprintf(cs, sizeof cs, "C%02d", g_slot_actual);
-    avisar(string("Creé '") + copia + "' solo en " + cs + ". Guarda para aplicar.");
+    avisar(g_idioma == L_ES ? (string("Cree '") + copia + "' solo en " + cs + ". Guarda para aplicar.") : (string("Created '") + copia + "' only on " + cs + ". Save to apply."));
     g_pant = P_CHAR; g_sel = g_slot_actual; g_scroll = 0;
 }
 
@@ -917,7 +917,7 @@ static void activar_fila(int idx) {
             cambios = true;
         }
     } else if (g_pant == P_PERFILES) {
-        if (idx < (int)workspaces.size()) { cargar_ws(workspaces[idx].first); avisar("Editando '" + ws_editando + "'."); }
+        if (idx < (int)workspaces.size()) { cargar_ws(workspaces[idx].first); avisar((g_idioma == L_ES ? "Editando '" : "Editing '") + ws_editando + "'."); }
     } else if (g_pant == P_CHAR) {
         if (idx == 8) { g_pant = P_EFECTOS; g_sel = 0; g_scroll = 0; }
         else { g_slot_actual = idx; g_pant = P_SLOT; g_sel = 0; g_scroll = 0; }
@@ -949,9 +949,9 @@ static void accion_boton(int id) {
         case BTN_GUARDAR: guardar_ui(); break;
         case BTN_SMASH:
             if (cambios) guardar_ui();
-            if (ws_activo != ws_editando) { activar_ws(ws_editando); avisar("Smash cargara '" + ws_editando + "'."); }
+            if (ws_activo != ws_editando) { activar_ws(ws_editando); avisar((g_idioma == L_ES ? "Smash cargara '" : "Smash will load '") + ws_editando + "'."); }
             { Result rc = appletRequestLaunchApplication(0x01006A800016E000ULL, NULL);
-              if (R_FAILED(rc)) avisar("Guardado. Abre Smash tu mismo (no puedo lanzarlo desde aqui)."); }
+              if (R_FAILED(rc)) avisar(g_idioma == L_ES ? "Guardado. Abre Smash tu mismo (no puedo lanzarlo desde aqui)." : "Saved. Open Smash yourself (can't launch it from here)."); }
             break;
         case BTN_USER_PREV: case BTN_USER_NEXT:
             if (usuarios.size() > 1) {
@@ -961,9 +961,9 @@ static void accion_boton(int id) {
                 avisar((g_idioma == L_ES ? "Usuario: " : "User: ") + usuarios[u_sel].nombre);
             }
             break;
-        case BTN_NINTENDO: avisar(cambiar_modo(false)); break;
-        case BTN_NEXTENDO: avisar(cambiar_modo(true)); break;
-        case BTN_SACAR: { int n = sacar_plugins(g_plug); avisar(std::to_string(n) + " archivo(s) a _REVISAR_Y_BORRAR."); } break;
+        case BTN_NINTENDO: avisar(cambiar_modo(false, g_idioma == L_EN)); break;
+        case BTN_NEXTENDO: avisar(cambiar_modo(true, g_idioma == L_EN)); break;
+        case BTN_SACAR: { int n = sacar_plugins(g_plug); avisar(std::to_string(n) + (g_idioma == L_ES ? " archivo(s) a _REVISAR_Y_BORRAR." : " file(s) moved to _REVISAR_Y_BORRAR.")); } break;
     }
 }
 
@@ -1039,7 +1039,7 @@ int main(int, char**) {
                 if (usuarios[i].carpeta.find(guard) != string::npos) { cargar_usuario((int)i); break; }
         recalcular_pjs();
         datos_ok = true;
-        if (!revisar_plugins().empty()) avisar("OJO: hay archivos raros en Plugins que pueden botar el juego.");
+        if (!revisar_plugins().empty()) avisar(g_idioma == L_ES ? "OJO: hay archivos raros en Plugins que pueden botar el juego." : "Heads up: odd files in Plugins may crash the game.");
     }
 
     int tx0 = 0, ty0 = 0, scroll0 = 0; bool drag = false, touching = false;
@@ -1099,7 +1099,7 @@ int main(int, char**) {
                 random_loadout();
             } else if (g_pant == P_PERFILES && total) {
                 cargar_ws(workspaces[g_sel].first);
-                avisar(activar_ws(ws_editando) ? "Smash cargara '" + ws_editando + "'." : "No pude activar.");
+                avisar(g_idioma == L_ES ? (activar_ws(ws_editando) ? "Smash cargara '" + ws_editando + "'." : "No pude activar.") : (activar_ws(ws_editando) ? "Smash will load '" + ws_editando + "'." : "Could not activate."));
             } else if (g_pant == P_CHAR) {
                 for (size_t i = 0; i < mods.size(); i++)
                     if (mods[i].slots.count({g_pj_actual, g_sel})) marcados.erase((int)i);

@@ -459,7 +459,7 @@ static string modo_actual() {
     return "MEZCLADO (" + std::to_string(on) + "/" + std::to_string(n) + ")";
 }
 
-static string cambiar_modo(bool nextendo) {
+static string cambiar_modo(bool nextendo, bool en = false) {
     string on = RUTA_SKYLINE + "/plugins", off = RUTA_SKYLINE + "/OFF_plugins";
     mkdirs(off);
     int movidos = 0, faltan = 0;
@@ -474,6 +474,11 @@ static string cambiar_modo(bool nextendo) {
                 if (rename(a.c_str(), b.c_str()) == 0) movidos++;
             }
         }
+    }
+    if (en) {
+        string r = string(nextendo ? "NEXTENDO mode" : "OFFICIAL ONLINE mode") + ": " + std::to_string(movidos) + " plugin(s) moved";
+        if (faltan) r += ", " + std::to_string(faltan) + " not found";
+        return r + ". Restart Smash to apply.";
     }
     string r = string(nextendo ? "Modo NEXTENDO" : "Modo NINTENDO") + ": " + std::to_string(movidos) + " plugin(s) movidos";
     if (faltan) r += ", " + std::to_string(faltan) + " no encontrados";
