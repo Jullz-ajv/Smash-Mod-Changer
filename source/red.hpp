@@ -20,6 +20,11 @@ static void red_init() {
     g_red_ok = true;
 }
 
+// diagnostico del ultimo intento de red (para mostrar en pantalla si algo falla)
+static string g_red_err;
+// callback de progreso que pone la UI (fraccion 0..1 de la descarga)
+static void (*g_prog_cb)(double frac) = nullptr;
+
 static size_t cb_mem(char* ptr, size_t sz, size_t nm, void* ud) {
     ((string*)ud)->append(ptr, sz * nm);
     return sz * nm;
@@ -27,47 +32,73 @@ static size_t cb_mem(char* ptr, size_t sz, size_t nm, void* ud) {
 static size_t cb_file(char* ptr, size_t sz, size_t nm, void* ud) {
     return fwrite(ptr, sz, nm, (FILE*)ud) * sz;
 }
+static int cb_xfer(void*, curl_off_t dltotal, curl_off_t dlnow, curl_off_t, curl_off_t) {
+    if (g_prog_cb && dltotal > 0) g_prog_cb((double)dlnow / (double)dltotal);
+    return 0;
+}
 
+static char g_errbuf[CURL_ERROR_SIZE];
 static void curl_comun(CURL* c, const string& url) {
+    g_errbuf[0] = 0;
     curl_easy_setopt(c, CURLOPT_URL, url.c_str());
     curl_easy_setopt(c, CURLOPT_FOLLOWLOCATION, 1L);
-    curl_easy_setopt(c, CURLOPT_MAXREDIRS, 8L);
+    curl_easy_setopt(c, CURLOPT_MAXREDIRS, 10L);
     curl_easy_setopt(c, CURLOPT_USERAGENT, "UltimateModChanger");
     curl_easy_setopt(c, CURLOPT_CAINFO, "romfs:/cacert.pem");
     curl_easy_setopt(c, CURLOPT_NOSIGNAL, 1L);
-    curl_easy_setopt(c, CURLOPT_CONNECTTIMEOUT, 12L);
+    curl_easy_setopt(c, CURLOPT_CONNECTTIMEOUT, 25L);
+    curl_easy_setopt(c, CURLOPT_ERRORBUFFER, g_errbuf);
+    curl_easy_setopt(c, CURLOPT_ACCEPT_ENCODING, "");   // deja que el server elija (gzip/identity)
 }
 
-static bool http_get(const string& url, string& out, long timeout = 20) {
-    CURL* c = curl_easy_init();
-    if (!c) return false;
-    out.clear();
-    curl_comun(c, url);
-    curl_easy_setopt(c, CURLOPT_WRITEFUNCTION, cb_mem);
-    curl_easy_setopt(c, CURLOPT_WRITEDATA, &out);
-    curl_easy_setopt(c, CURLOPT_TIMEOUT, timeout);
-    CURLcode r = curl_easy_perform(c);
-    long code = 0;
-    curl_easy_getinfo(c, CURLINFO_RESPONSE_CODE, &code);
-    curl_easy_cleanup(c);
-    return r == CURLE_OK && code >= 200 && code < 300;
+static void guardar_err(const char* fase, CURLcode r, long code, long bytes) {
+    char b[640];
+    snprintf(b, sizeof b, "%s: curl %d (%s) HTTP %ld, %ld bytes",
+             fase, (int)r, (g_errbuf[0] ? g_errbuf : curl_easy_strerror(r)), code, bytes);
+    g_red_err = b;
+}
+
+static bool http_get(const string& url, string& out, long timeout = 25) {
+    for (int intento = 0; intento < 2; intento++) {
+        CURL* c = curl_easy_init();
+        if (!c) { g_red_err = "no pude iniciar curl"; return false; }
+        out.clear();
+        curl_comun(c, url);
+        curl_easy_setopt(c, CURLOPT_WRITEFUNCTION, cb_mem);
+        curl_easy_setopt(c, CURLOPT_WRITEDATA, &out);
+        curl_easy_setopt(c, CURLOPT_TIMEOUT, timeout);
+        CURLcode r = curl_easy_perform(c);
+        long code = 0;
+        curl_easy_getinfo(c, CURLINFO_RESPONSE_CODE, &code);
+        curl_easy_cleanup(c);
+        if (r == CURLE_OK && code >= 200 && code < 300) return true;
+        guardar_err("consulta", r, code, (long)out.size());
+    }
+    return false;
 }
 
 static bool http_descargar(const string& url, const string& path) {
-    FILE* f = fopen(path.c_str(), "wb");
-    if (!f) return false;
-    CURL* c = curl_easy_init();
-    if (!c) { fclose(f); return false; }
-    curl_comun(c, url);
-    curl_easy_setopt(c, CURLOPT_WRITEFUNCTION, cb_file);
-    curl_easy_setopt(c, CURLOPT_WRITEDATA, f);
-    curl_easy_setopt(c, CURLOPT_TIMEOUT, 180L);
-    CURLcode r = curl_easy_perform(c);
-    long code = 0;
-    curl_easy_getinfo(c, CURLINFO_RESPONSE_CODE, &code);
-    curl_easy_cleanup(c);
-    fclose(f);
-    return r == CURLE_OK && code >= 200 && code < 300;
+    for (int intento = 0; intento < 2; intento++) {
+        FILE* f = fopen(path.c_str(), "wb");
+        if (!f) { g_red_err = "no pude crear el archivo temporal"; return false; }
+        CURL* c = curl_easy_init();
+        if (!c) { fclose(f); g_red_err = "no pude iniciar curl"; return false; }
+        curl_comun(c, url);
+        curl_easy_setopt(c, CURLOPT_WRITEFUNCTION, cb_file);
+        curl_easy_setopt(c, CURLOPT_WRITEDATA, f);
+        curl_easy_setopt(c, CURLOPT_TIMEOUT, 300L);
+        curl_easy_setopt(c, CURLOPT_NOPROGRESS, 0L);
+        curl_easy_setopt(c, CURLOPT_XFERINFOFUNCTION, cb_xfer);
+        CURLcode r = curl_easy_perform(c);
+        long code = 0;
+        curl_easy_getinfo(c, CURLINFO_RESPONSE_CODE, &code);
+        curl_easy_cleanup(c);
+        long bytes = ftell(f);
+        fclose(f);
+        if (r == CURLE_OK && code >= 200 && code < 300) return true;
+        guardar_err("descarga", r, code, bytes);
+    }
+    return false;
 }
 
 // --- parseo minimo del JSON del release ---
@@ -152,11 +183,12 @@ struct InfoUpd {
 
 static InfoUpd buscar_update(const string& api, const string& ver_actual) {
     InfoUpd r;
+    g_red_err.clear();
     red_init();
     string body;
-    if (!http_get(api, body)) return r;      // ok=false -> sin conexion
+    if (!http_get(api, body)) return r;      // ok=false -> sin conexion (g_red_err tiene el detalle)
     string tag = json_str(body, "tag_name");
-    if (tag.empty()) return r;
+    if (tag.empty()) { g_red_err = "GitHub respondio pero sin 'tag_name' (HTTP ok, " + std::to_string(body.size()) + " bytes)"; return r; }
     r.ok = true;
     r.tag = tag;
     r.url = asset_nro_url(body);
@@ -167,13 +199,19 @@ static InfoUpd buscar_update(const string& api, const string& ver_actual) {
 
 // Descarga a <destino>.new, valida tamano y reemplaza dejando <destino>.bak.
 static bool instalar_update(const string& url, const string& destino) {
-    if (url.empty()) return false;
+    g_red_err.clear();
+    if (url.empty()) { g_red_err = "no tengo la URL del .nro"; return false; }
     red_init();
     string tmp = destino + ".new";
     remove(tmp.c_str());
-    if (!http_descargar(url, tmp)) { remove(tmp.c_str()); return false; }
+    if (!http_descargar(url, tmp)) { remove(tmp.c_str()); return false; }   // g_red_err tiene el detalle
     struct stat st;
-    if (stat(tmp.c_str(), &st) != 0 || st.st_size < 500000) { remove(tmp.c_str()); return false; }
+    long tam = (stat(tmp.c_str(), &st) == 0) ? (long)st.st_size : -1;
+    if (tam < 500000) {
+        g_red_err = "descarga incompleta (" + std::to_string(tam) + " bytes). Puede ser SD llena o corte de red.";
+        remove(tmp.c_str());
+        return false;
+    }
     string bak = destino + ".bak";
     remove(bak.c_str());
     rename(destino.c_str(), bak.c_str());                 // respaldo del actual

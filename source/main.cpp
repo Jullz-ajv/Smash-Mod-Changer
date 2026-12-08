@@ -276,7 +276,7 @@ enum { HK_TAB = 1, HK_ROW, HK_BTN };
 enum { BTN_GUARDAR = 1, BTN_SMASH, BTN_USER_PREV, BTN_USER_NEXT, BTN_NINTENDO, BTN_NEXTENDO, BTN_SACAR, BTN_LANG_ES, BTN_LANG_EN, BTN_UPDATE };
 
 // --- auto-actualizador ---
-static const char* VER_APP = "2.2.0";
+static const char* VER_APP = "2.2.1";
 static const string REPO_API = "https://api.github.com/repos/Jullz-ajv/Ultimate-Mod-Changer/releases/latest";
 static const string RUTA_NRO = string(ROOT) + "switch/UltimateModChanger/UltimateModChanger.nro";
 static InfoUpd g_upd;            // resultado de la ultima consulta
@@ -432,10 +432,10 @@ static void dibujar_header() {
     SDL_SetRenderDrawColor(ren, C_REDGLOW.r, C_REDGLOW.g, C_REDGLOW.b, 255);
     SDL_Rect gl{0, Y_HEADER - 5, W, 5}; SDL_RenderFillRect(ren, &gl);
     SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
-    // emblema
-    int lsz = 50;
-    if (g_logo) { SDL_Rect d{18, (Y_HEADER - 10 - lsz) / 2 + 4, lsz, lsz}; SDL_RenderCopy(ren, g_logo, nullptr, &d); }
-    int tx = 18 + (g_logo ? lsz + 16 : 0);
+    // emblema (un poco mas grande, con mas protagonismo sin invadir el header)
+    int lsz = 64;
+    if (g_logo) { SDL_Rect d{16, (Y_HEADER - lsz) / 2, lsz, lsz}; SDL_RenderCopy(ren, g_logo, nullptr, &d); }
+    int tx = 16 + (g_logo ? lsz + 16 : 0);
     texto(f_big, "ULTIMATE MOD CHANGER", tx, 10, C_TXT, 0);
     int tw = ancho_texto(f_big, "ULTIMATE MOD CHANGER");
     // "by Jullz  vX.Y.Z  -  actualizar"  (toda la linea es tocable -> buscar/instalar update)
@@ -529,10 +529,42 @@ static void scrollbar(int total) {
     rbox(trackx, ty, 5, th, 2, C_BORDE);
 }
 
+// color de pastilla si 'tok' es un boton; si no, devuelve false (se dibuja como texto)
+static bool es_boton(const string& t, Col& col) {
+    if (t == "A") { col = {0x3a, 0xa0, 0x4a, 255}; return true; }   // verde
+    if (t == "B") { col = {0xc8, 0x3a, 0x33, 255}; return true; }   // rojo
+    if (t == "X") { col = {0x2f, 0x6f, 0xd0, 255}; return true; }   // azul
+    if (t == "Y") { col = {0xd8, 0x9a, 0x2a, 255}; return true; }   // amarillo
+    static const char* otros[] = {"ZL", "ZR", "L", "R", "L3", "R3", "+", "-", "ZL/ZR", "L/R", nullptr};
+    for (int i = 0; otros[i]; i++) if (t == otros[i]) { col = {0x4a, 0x44, 0x4c, 255}; return true; }
+    return false;
+}
 static void dibujar_footer(const string& ayuda) {
     SDL_SetRenderDrawColor(ren, C_BORDE.r, C_BORDE.g, C_BORDE.b, 255);
     SDL_RenderDrawLine(ren, 0, Y_FOOT, W, Y_FOOT);
-    texto(f_sml, ayuda, 18, Y_FOOT + 10, C_SUAVE, 0);
+    int x = 18, y = Y_FOOT + 10;
+    size_t i = 0;
+    while (i < ayuda.size()) {
+        int sp = 0;
+        while (i < ayuda.size() && ayuda[i] == ' ') { i++; sp++; }
+        if (sp) x += 5 + (sp > 3 ? (sp - 3) * 3 : 0);   // separacion normal/grupo
+        if (i >= ayuda.size()) break;
+        size_t j = i;
+        while (j < ayuda.size() && ayuda[j] != ' ') j++;
+        string tok = ayuda.substr(i, j - i);
+        i = j;
+        Col bc;
+        if (es_boton(tok, bc)) {
+            int tw = ancho_texto(f_sml, tok), pw = tw + 14, ph = 24, py = y - 2;
+            roundedBoxRGBA(ren, x, py, x + pw, py + ph, 6, bc.r, bc.g, bc.b, 255);
+            roundedRectangleRGBA(ren, x, py, x + pw, py + ph, 6, 0, 0, 0, 255);
+            texto(f_sml, tok, x + pw / 2, y, {0xff, 0xff, 0xff, 255}, 1);
+            x += pw + 4;
+        } else {
+            texto(f_sml, tok, x, y, C_SUAVE, 0);
+            x += ancho_texto(f_sml, tok) + 4;
+        }
+    }
     if (!g_aviso.empty() && SDL_GetTicks() - g_aviso_t < 6000)
         texto(f_sml, g_aviso, W - 18, Y_FOOT + 10, C_ORO, 2);
 }
@@ -1243,7 +1275,31 @@ static void fondo_pantalla() {
 }
 
 // ------------------------------------------------------------------ changelog
-static vector<string> g_cl_lineas;   // notas del release ya envueltas
+static vector<string> g_cl_lineas;   // notas del release (o mensaje) ya envueltas
+static bool g_cl_solo_leer = false;  // true = pantalla de solo lectura (no instala)
+// progreso de descarga/instalacion
+static bool g_dl_activo = false;
+static double g_dl_frac = 0, g_dl_ult = -1;
+static int g_dl_fase = 0;             // 0 descargando, 1 instalando
+static void prog_cb(double f) {       // lo llama curl via cb_xfer
+    if (f - g_dl_ult < 0.01 && f < 0.999) return;   // throttle de render
+    g_dl_ult = f; g_dl_frac = f; g_dirty = true; render();
+}
+static void dibujar_progreso() {
+    if (!g_dl_activo) return;
+    int w = 580, h = 160, x = (W - w) / 2, y = (H - h) / 2;
+    sombra(x, y, w, h, 0); rbox(x, y, w, h, 14, C_PANEL2); rborde(x, y, w, h, 14, C_ORO);
+    string t = (g_dl_fase == 0) ? (g_idioma == L_ES ? "Descargando actualizacion..." : "Downloading update...")
+                                : (g_idioma == L_ES ? "Instalando..." : "Installing...");
+    texto(f_med, t, x + w / 2, y + 26, C_TXT, 1);
+    int bx = x + 30, by = y + 76, bw = w - 60, bh = 28;
+    rbox(bx, by, bw, bh, 8, C_PANEL);
+    int fill = (g_dl_fase == 1) ? bw : (int)(bw * g_dl_frac);
+    if (fill > 2) roundedBoxRGBA(ren, bx, by, bx + fill, by + bh, 8, C_VERDE.r, C_VERDE.g, C_VERDE.b, 255);
+    rborde(bx, by, bw, bh, 8, C_BORDE);
+    char pct[16]; snprintf(pct, sizeof pct, "%d%%", g_dl_fase == 1 ? 100 : (int)(g_dl_frac * 100));
+    texto(f_sml, pct, x + w / 2, by + bh + 12, C_SUAVE, 1);
+}
 static vector<string> envolver(TTF_Font* f, const string& s, int maxw) {
     vector<string> out;
     size_t ini = 0;
@@ -1267,21 +1323,24 @@ static vector<string> envolver(TTF_Font* f, const string& s, int maxw) {
     return out;
 }
 static void pant_changelog() {
-    string tit = (g_idioma == L_ES ? "NOVEDADES " : "WHAT'S NEW ") + g_upd.tag;
+    string tit = g_cl_solo_leer ? (g_idioma == L_ES ? "AVISO" : "NOTICE")
+                                : (g_idioma == L_ES ? "NOVEDADES " : "WHAT'S NEW ") + g_upd.tag;
     texto(f_tab, tit, 30, Y_LISTA - 6, C_ORO, 0);
     int base = Y_LISTA + 34, lh = 26;
     int vis = (Y_FOOT - 8 - base) / lh;
     for (int i = 0; i < vis && g_scroll + i < (int)g_cl_lineas.size(); i++)
         texto(f_med, recorta(f_med, g_cl_lineas[g_scroll + i], W - 80), 32, base + i * lh, C_TXT, 0);
-    // scrollbar por lineas
     int total = (int)g_cl_lineas.size();
     if (total > vis) {
         int tx = W - 22, th = std::max(24, vis * lh * vis / total);
         int ty = base + (vis * lh - th) * g_scroll / std::max(1, total - vis);
         box(tx, base, 5, vis * lh, C_PANEL2); rbox(tx, ty, 5, th, 2, C_BORDE);
     }
-    dibujar_footer(g_idioma == L_ES ? "A  descargar e instalar      B  cancelar      (flechas: desplazar)"
-                                    : "A  download & install      B  cancel      (arrows: scroll)");
+    if (g_cl_solo_leer)
+        dibujar_footer(g_idioma == L_ES ? "B  volver      (flechas: desplazar)" : "B  back      (arrows: scroll)");
+    else
+        dibujar_footer(g_idioma == L_ES ? "A  descargar e instalar      B  cancelar      (flechas: desplazar)"
+                                        : "A  download & install      B  cancel      (arrows: scroll)");
 }
 
 static void render() {
@@ -1303,17 +1362,27 @@ static void render() {
         case P_EFECTOS: pant_efectos(); break;
         case P_CHANGELOG: pant_changelog(); break;
     }
+    dibujar_progreso();   // overlay de descarga/instalacion (si esta activo)
     SDL_RenderPresent(ren);
 }
 
 // Busca/instala actualizaciones. Primer toque: consulta. Segundo toque (si hay): instala.
 // Consulta GitHub; si hay version nueva abre la pantalla de novedades (changelog).
+// muestra un texto largo en la pantalla de solo lectura (para errores/diagnostico)
+static void mostrar_aviso_largo(const string& titulo_ignorado, const string& cuerpo) {
+    g_cl_solo_leer = true;
+    g_cl_lineas = envolver(f_med, cuerpo, W - 80);
+    g_pant = P_CHANGELOG; g_sel = 0; g_scroll = 0;
+}
 static void flujo_update() {
     bool es = (g_idioma == L_ES);
     avisar(es ? "Buscando actualizacion..." : "Checking for updates...");
     render();       // mostrar el aviso antes de bloquear por la consulta
     g_upd = buscar_update(REPO_API, VER_APP);
-    if (!g_upd.ok) { avisar(es ? "Sin conexion o GitHub no responde." : "No connection or GitHub not responding."); return; }
+    if (!g_upd.ok) {
+        mostrar_aviso_largo("", (es ? "No pude consultar GitHub.\n\nDetalle:\n" : "Couldn't reach GitHub.\n\nDetails:\n") + g_red_err);
+        return;
+    }
     if (!g_upd.hay) { avisar(es ? ("Estas en la ultima version (" + string(VER_APP) + ").")
                                 : ("You're on the latest version (" + string(VER_APP) + ").")); return; }
     if (g_upd.url.empty()) { avisar(es ? ("Hay " + g_upd.tag + " pero no encontre el .nro.")
@@ -1321,21 +1390,28 @@ static void flujo_update() {
     // hay actualizacion -> mostrar changelog
     string notas = g_upd.body;
     if (notas.empty()) notas = es ? "(el release no trae notas)" : "(the release has no notes)";
+    g_cl_solo_leer = false;
     g_cl_lineas = envolver(f_med, notas, W - 80);
     g_upd_pend = true;
     g_pant = P_CHANGELOG; g_sel = 0; g_scroll = 0;
 }
-// Descarga e instala la actualizacion ya encontrada (desde la pantalla de novedades).
+// Descarga e instala la actualizacion, con barra de progreso.
 static void instalar_update_ui() {
     bool es = (g_idioma == L_ES);
-    avisar(es ? "Descargando e instalando..." : "Downloading and installing...");
-    render();   // mostrar el aviso antes de bloquear por la descarga
-    bool ok = instalar_update(g_upd.url, RUTA_NRO);
+    g_prog_cb = prog_cb;
+    g_dl_activo = true; g_dl_frac = 0; g_dl_ult = -1; g_dl_fase = 0;
+    render();   // mostrar la barra antes de bloquear
+    bool ok = instalar_update(g_upd.url, RUTA_NRO);   // cb_xfer -> prog_cb -> render (actualiza la barra)
+    g_dl_fase = 1; g_dl_frac = 1; render();            // fase "instalando"
+    g_dl_activo = false; g_prog_cb = nullptr;
     g_upd_pend = false;
-    g_pant = P_PLUGINS; g_sel = 0; g_scroll = 0;
-    if (ok) avisar(es ? ("Listo: " + g_upd.tag + ". Cierra y reabre la app.")
-                      : ("Done: " + g_upd.tag + ". Close and reopen the app."));
-    else avisar(es ? "No pude descargar la actualizacion." : "Could not download the update.");
+    if (ok) {
+        g_pant = P_PLUGINS; g_sel = 0; g_scroll = 0;
+        avisar(es ? ("Listo: " + g_upd.tag + ". Cierra y reabre la app.")
+                  : ("Done: " + g_upd.tag + ". Close and reopen the app."));
+    } else {
+        mostrar_aviso_largo("", (es ? "No pude instalar la actualizacion.\n\nDetalle:\n" : "Couldn't install the update.\n\nDetails:\n") + g_red_err);
+    }
 }
 
 int main(int, char**) {
@@ -1429,12 +1505,12 @@ int main(int, char**) {
         if (kd & HidNpadButton_ZL) { if (g_pant <= P_PLUGINS && g_tab > 0) entrar_tab(g_tab - 1); g_dirty = true; }
         if (kd & HidNpadButton_ZR) { if (g_pant <= P_PLUGINS && g_tab < NTABS - 1) entrar_tab(g_tab + 1); g_dirty = true; }
         if (kd & HidNpadButton_A) {
-            if (g_pant == P_CHANGELOG) instalar_update_ui();
+            if (g_pant == P_CHANGELOG) { if (!g_cl_solo_leer) instalar_update_ui(); }
             else if (total) activar_fila(g_sel);
             g_dirty = true;
         }
         if (kd & HidNpadButton_B) {
-            if (g_pant == P_CHANGELOG) { g_pant = P_PLUGINS; g_upd_pend = false; g_sel = 0; g_scroll = 0; }
+            if (g_pant == P_CHANGELOG) { g_pant = P_PLUGINS; g_upd_pend = false; g_cl_solo_leer = false; g_sel = 0; g_scroll = 0; }
             else if (!g_busca.empty() && (g_pant == P_PERSONAJES || g_pant == P_MODS || g_pant == P_STAGES || g_pant == P_HUD)) { g_busca.clear(); g_sel = 0; g_scroll = 0; }
             else if (g_pant == P_SLOT) { g_pant = P_CHAR; g_sel = g_slot_actual; g_scroll = 0; }
             else if (g_pant == P_CHAR) { g_pant = P_PERSONAJES; g_tab = 0; g_sel = g_pj_idx; g_scroll = 0; }
