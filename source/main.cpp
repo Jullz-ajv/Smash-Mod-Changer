@@ -99,6 +99,13 @@ static void guardar_idioma() {
     mkdirs(string(ROOT) + "switch/UltimateModChanger");
     escribir(string(ROOT) + "switch/UltimateModChanger/idioma.txt", g_idioma == L_EN ? "en" : "es");
 }
+static void guardar_usuario_sel() {   // recuerda el ultimo usuario usado
+    if (u_sel < 0 || u_sel >= (int)usuarios.size()) return;
+    string c = usuarios[u_sel].carpeta;
+    size_t p = c.find_last_of('/');
+    mkdirs(string(ROOT) + "switch/UltimateModChanger");
+    escribir(string(ROOT) + "switch/UltimateModChanger/usuario.txt", p == string::npos ? c : c.substr(p + 1));
+}
 
 static const int W = 1280, H = 720;
 
@@ -950,7 +957,8 @@ static void accion_boton(int id) {
             if (usuarios.size() > 1) {
                 int nu = (u_sel + (id == BTN_USER_NEXT ? 1 : (int)usuarios.size() - 1)) % (int)usuarios.size();
                 cargar_usuario(nu); recalcular_pjs(); g_sel = 0; g_scroll = 0;
-                avisar("Usuario: " + usuarios[u_sel].nombre);
+                guardar_usuario_sel();
+                avisar((g_idioma == L_ES ? "Usuario: " : "User: ") + usuarios[u_sel].nombre);
             }
             break;
         case BTN_NINTENDO: avisar(cambiar_modo(false)); break;
@@ -1024,8 +1032,11 @@ int main(int, char**) {
     if (!usuarios.empty()) {
         cargar_mods(nullptr);
         cargar_usuario(0);
-        for (size_t i = 0; i < usuarios.size(); i++)
-            if (usuarios[i].carpeta.find("1152921504611340241") != string::npos) { cargar_usuario((int)i); break; }
+        // recordar el ultimo usuario que se uso (sin IDs fijos)
+        string guard = leer(string(ROOT) + "switch/UltimateModChanger/usuario.txt");
+        if (!guard.empty())
+            for (size_t i = 0; i < usuarios.size(); i++)
+                if (usuarios[i].carpeta.find(guard) != string::npos) { cargar_usuario((int)i); break; }
         recalcular_pjs();
         datos_ok = true;
         if (!revisar_plugins().empty()) avisar("OJO: hay archivos raros en Plugins que pueden botar el juego.");
