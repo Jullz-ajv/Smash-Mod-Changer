@@ -247,6 +247,10 @@ static void escanear_mod(Mod& m) {
                 if (prof > 4) continue;
                 for (auto& c : listar(dir, true)) {
                     string cl = minus(c);
+                    // ignorar gorros de copia de Kirby (copy_*): son el aspecto de Kirby copiando
+                    // a OTRO personaje, no un skin de Kirby. Si no, un skin de Hero (con su gorro)
+                    // aparecia como si ocupara un slot de Kirby.
+                    if (cl.rfind("copy_", 0) == 0) continue;
                     bool slot = (cl.size() == 3 || cl.size() == 4) && cl[0] == 'c' && isdigit((unsigned char)cl[1]) &&
                                 isdigit((unsigned char)cl[2]) && (cl.size() == 3 || isdigit((unsigned char)cl[3]));
                     if (slot) m.slots.insert({minus(pj), atoi(cl.c_str() + 1)});

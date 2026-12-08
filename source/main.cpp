@@ -348,8 +348,9 @@ static void dibujar_header() {
     int lsz = 50;
     if (g_logo) { SDL_Rect d{18, (Y_HEADER - 10 - lsz) / 2 + 4, lsz, lsz}; SDL_RenderCopy(ren, g_logo, nullptr, &d); }
     int tx = 18 + (g_logo ? lsz + 16 : 0);
-    texto(f_big, "ULTIMATE MOD CHANGER", tx, 8, C_TXT, 0);
-    texto(f_med, T(S_BY), tx + 2, 54, {0xff, 0xd9, 0xc9, 255}, 0);
+    texto(f_big, "ULTIMATE MOD CHANGER", tx, 10, C_TXT, 0);
+    int tw = ancho_texto(f_big, "ULTIMATE MOD CHANGER");
+    texto(f_sml, T(S_BY), tx + tw + 14, 36, {0xff, 0xd9, 0xc9, 255}, 0);   // al lado del titulo
     // pildora de idioma ES / EN
     int py = 16, ph = 32, px = W - 24, pw = 50;
     { px -= pw; bool on = g_idioma == L_EN;
@@ -403,6 +404,12 @@ static void dibujar_tabs() {
     else { para(bx, Y_TABS, w1, HT, SK, C_PANEL2); para_borde(bx, Y_TABS, w1, HT, SK, C_BORDE); }
     texto(f_tab, b1, bx + SK + 12, Y_TABS + 6, C_TXT, 0);
     hit(bx, Y_TABS, w1 + SK, HT, HK_BTN, BTN_GUARDAR);
+    // indicador: que perfil carga Smash (en el hueco central de la fila de pestanas)
+    int hueco = (bx - 14) - (x + 16);
+    if (hueco > 160 && !ws_activo.empty()) {
+        string ind = (g_idioma == L_ES ? "Smash carga: " : "Smash loads: ") + recorta(f_sml, ws_activo, hueco - 150);
+        texto(f_sml, ind, x + 16, Y_TABS + 12, C_VERDE, 0);
+    }
 }
 
 static void panel_lista() { rbox(12, Y_LISTA - 6, W - 24, Y_FOOT - Y_LISTA, 10, C_PANEL); }
@@ -531,6 +538,7 @@ static void cargar_anim(const string& pj) {
     if (pj == g_anim_key) return;
     for (auto t : g_anim_fr) if (t) SDL_DestroyTexture(t);
     g_anim_fr.clear(); g_anim_dl.clear(); g_anim_w = g_anim_h = 0; g_anim_key = pj;
+    return;   // animacion de GIF desactivada (los .gif se muestran estaticos como cualquier imagen)
 #if TIENE_ANIM
     if (pj.empty()) return;
     string p = string(ROOT) + "switch/UltimateModChanger/retratos/" + pj + ".gif";
@@ -650,9 +658,10 @@ static void pant_mods() {
         bool sel = idx == g_sel, on = marcados.count(mi), ch = en_choque(mi);
         fila_fondo(i, idx, sel);
         int y = Y_LISTA + i * FILA;
-        rborde(36, y + 8, 22, 22, 4, on ? C_VERDE : C_BORDE);
-        if (on) texto(f_med, "x", 47, y + 7, ch ? C_ROJO : C_VERDE, 1);
-        Col cn = sel ? C_TXT : (on ? (ch ? C_ROJO : C_VERDE) : C_SUAVE);
+        Col chk = ch ? C_ROJO : C_VERDE;
+        rborde(37, y + 9, 22, 22, 5, on ? chk : C_BORDE);
+        if (on) roundedBoxRGBA(ren, 41, y + 13, 54, y + 26, 3, chk.r, chk.g, chk.b, 255);  // relleno centrado
+        Col cn = sel ? C_TXT : (on ? chk : C_SUAVE);
         string nm = mods[mi].nombre + (mods[mi].tiene_plugin ? "  [plugin]" : "");
         texto(f_med, recorta(f_med, nm, 740), 72, y + 9, cn, 0);
         texto(f_sml, recorta(f_sml, slots_txt(mods[mi]), 330), W - 60, y + 11, sel ? C_TXT : C_SUAVE, 2);
@@ -738,8 +747,13 @@ static void pant_char() {
                    para_borde(24, y, barw, 42, 11, C_ORO); para(16, y, 10, 42, 6, C_ORO); }
         else para(24, y, barw, 42, 11, s % 2 ? C_PAR : C_PANEL2);
         char cs[6]; snprintf(cs, sizeof cs, "C%02d", s);
-        para(44, y + 7, 52, 28, 7, CHIP[s]);
-        texto(f_med, cs, 77, y + 11, {0x11, 0x13, 0x1a, 255}, 1);
+        // chip redondeado con brillo (bevel) y el CXX centrado
+        Col ck = CHIP[s];
+        roundedBoxRGBA(ren, 44, y + 6, 102, y + 36, 8, ck.r, ck.g, ck.b, 255);
+        roundedBoxRGBA(ren, 47, y + 8, 99, y + 20, 6,
+                       (Uint8)std::min(255, ck.r + 50), (Uint8)std::min(255, ck.g + 50), (Uint8)std::min(255, ck.b + 50), 80);
+        roundedRectangleRGBA(ren, 44, y + 6, 102, y + 36, 8, 0x12, 0x0b, 0x0e, 255);
+        texto(f_tab, cs, 73, y + 7, {0x14, 0x0e, 0x10, 255}, 1);
         auto& v = occ[{g_pj_actual, s}];
         if (v.empty()) texto(f_med, T(S_GAMEORIG), 110, y + 9, sel ? C_TXT : C_SUAVE, 0);
         else if (v.size() == 1) texto(f_med, recorta(f_med, mods[v[0]].nombre, barw - 130), 110, y + 9, sel ? C_TXT : C_VERDE, 0);
@@ -755,8 +769,10 @@ static void pant_char() {
         if (sel) { sombra(24, y, barw, 42, 11); para_grad(24, y, barw, 42, 11, C_SEL_A, C_SEL_B);
                    para_borde(24, y, barw, 42, 11, C_ORO); para(16, y, 10, 42, 6, C_ORO); }
         else para(24, y, barw, 42, 11, C_PANEL2);
-        para(44, y + 7, 70, 28, 7, {0x8a, 0x5f, 0xd3, 255});   // chip FX (morado)
-        texto(f_med, "FX", 82, y + 11, {0x11, 0x13, 0x1a, 255}, 1);
+        roundedBoxRGBA(ren, 44, y + 6, 114, y + 36, 8, 0x8a, 0x5f, 0xd3, 255);
+        roundedBoxRGBA(ren, 47, y + 8, 111, y + 20, 6, 0xb4, 0x8f, 0xf0, 80);
+        roundedRectangleRGBA(ren, 44, y + 6, 114, y + 36, 8, 0x12, 0x0b, 0x0e, 255);
+        texto(f_tab, "FX", 79, y + 7, {0x14, 0x0e, 0x10, 255}, 1);
         int nef = 0, tot = 0;
         for (size_t i = 0; i < mods.size(); i++) if (mods[i].efectos.count(g_pj_actual)) {
             tot++; if (marcados.count((int)i)) nef++;
