@@ -844,14 +844,28 @@ class Gestor(tk.Tk):
         self.cfg = cargar_config()
         self.title("Ultimate Mod Changer (portable)")
         aqui = RES
-        try:
-            self.iconbitmap(os.path.join(aqui, "logo.ico"))
-        except Exception:
+        # En Windows: ID propio para que la barra de tareas use NUESTRO icono
+        # (si no, agrupa bajo Python y muestra la pluma de Tk)
+        if sys.platform.startswith("win"):
             try:
-                self._icono = tk.PhotoImage(file=os.path.join(aqui, "logo.png"))
-                self.iconphoto(True, self._icono)
+                import ctypes
+                ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(
+                    "Jullz.UltimateModChanger")
             except Exception:
                 pass
+        # Aplico el icono por las dos vias (ventana + barra de tareas)
+        try:
+            self.iconbitmap(default=os.path.join(aqui, "logo.ico"))
+        except Exception:
+            try:
+                self.iconbitmap(os.path.join(aqui, "logo.ico"))
+            except Exception:
+                pass
+        try:
+            self._icono = tk.PhotoImage(file=os.path.join(aqui, "logo.png"))
+            self.iconphoto(True, self._icono)
+        except Exception:
+            pass
         try:
             self.F = max(1.0, self.winfo_fpixels("1i") / 96.0)
         except Exception:
