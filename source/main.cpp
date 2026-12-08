@@ -272,6 +272,7 @@ static vector<string> g_pjs;
 static vector<int> g_lista_mods;
 static vector<int> g_cands;
 static vector<Problema> g_plug;
+static vector<Plug2> g_plugs;   // todos los plugins (activos + desactivados)
 
 static const char* TABS[] = {"Personajes", "Todos los mods", "Perfiles", "Plugins"};
 static const int NTABS = 4;
@@ -678,30 +679,45 @@ static void pant_perfiles() {
 
 static void pant_plugins() {
     g_plug = revisar_plugins();
-    int y = Y_LISTA + 4;
-    texto(f_med, "Modo online actual: ", 30, y, C_SUAVE, 0);
-    texto(f_med, modo_actual(), 30 + ancho_texto(f_med, "Modo online actual: "), y, C_CIAN, 0);
-    y += 44;
-    if (g_plug.empty()) texto(f_med, "Carpeta de plugins limpia.", 30, y, C_VERDE, 0);
-    else {
-        texto(f_med, "Archivos que pueden botar el juego:", 30, y, C_ROJO, 0);
-        y += 36;
-        for (auto& p : g_plug) {
-            rbox(24, y, W - 48, 48, 8, C_PAR);
-            texto(f_med, recorta(f_med, p.archivo, W - 120), 36, y + 4, C_TXT, 0);
-            texto(f_sml, recorta(f_sml, p.motivo, W - 120), 36, y + 26, C_SUAVE, 0);
-            y += 56;
-        }
-    }
-    int by = Y_FOOT - 56, x = 24;
-    auto btn = [&](int w, const char* t, Col c, int id) {
-        rbox(x, by, w, 40, 8, c); texto(f_med, t, x + w / 2, by + 8, C_TXT, 1);
-        hit(x, by, w, 40, HK_BTN, id); x += w + 12;
+    g_plugs = listar_plugins_todos();
+    int total = (int)g_plugs.size();
+    // --- barra inferior: modo online + botones ---
+    int by = Y_FOOT - 48, bx = W - 20;
+    auto btnR = [&](const char* t, Col c, int id) {
+        int w = ancho_texto(f_tab, t) + 26; bx -= w + SK;
+        para(bx, by, w, 36, SK, c); para_borde(bx, by, w, 36, SK, C_BORDE);
+        texto(f_tab, t, bx + SK + 10, by + 5, C_TXT, 0);
+        hit(bx, by, w + SK, 36, HK_BTN, id); bx -= 10;
     };
-    if (!g_plug.empty()) btn(230, "Sacar los problemas", C_SELF, BTN_SACAR);
-    btn(280, "Modo NINTENDO (P. Link)", C_PANEL2, BTN_NINTENDO);
-    btn(290, "Modo NEXTENDO (P. Mario)", C_PANEL2, BTN_NEXTENDO);
-    dibujar_footer("Toca un boton.     B: volver");
+    btnR(T(S_MODE_NEXT), C_PANEL2, BTN_NEXTENDO);
+    btnR(T(S_MODE_OFF), C_PANEL2, BTN_NINTENDO);
+    if (!g_plug.empty()) btnR(T(S_REMOVE), C_SELF, BTN_SACAR);
+    texto(f_med, Ts(S_ONLINEMODE) + modo_actual(), 24, by + 6, C_CIAN, 0);
+    // --- lista de plugins ---
+    int base = Y_LISTA;
+    rbox(12, base - 6, W - 24, (by - 12) - (base - 6), 10, C_PANEL);
+    int fv = (by - 12 - base) / FILA;
+    if (total == 0)
+        texto(f_med, g_idioma == L_ES ? "No hay plugins en la carpeta." : "No plugins in the folder.",
+              40, base + 14, C_SUAVE, 0);
+    for (int i = 0; i < fv && g_scroll + i < total; i++) {
+        int idx = g_scroll + i; bool sel = idx == g_sel; auto& p = g_plugs[idx];
+        int y = base + i * FILA;
+        if (sel) { sombra(20, y, W - 44, FILA - 2, 9); para_grad(20, y, W - 44, FILA - 2, 9, C_SEL_A, C_SEL_B);
+                   para_borde(20, y, W - 44, FILA - 2, 9, C_ORO); }
+        else para(20, y, W - 44, FILA - 2, 9, idx % 2 ? C_PAR : C_PANEL2);
+        // estado (activo = verde)
+        texto(f_tab, p.activo ? "ON" : "OFF", 48, y + 8, p.activo ? C_VERDE : C_SUAVE, 1);
+        Col nc = p.activo ? (sel ? C_TXT : C_TXT) : C_SUAVE;
+        texto(f_med, recorta(f_med, p.nombre, W - 220), 96, y + 9, nc, 0);
+        bool problema = false;
+        for (auto& pr : g_plug) if (pr.archivo == p.nombre) problema = true;
+        if (problema) texto(f_sml, g_idioma == L_ES ? "puede botar el juego" : "may crash", W - 56, y + 11, C_ROJO, 2);
+        hit(20, y, W - 44, FILA - 2, HK_ROW, idx);
+    }
+    scrollbar(total);
+    dibujar_footer(g_idioma == L_ES ? "A  activar / desactivar      ZL/ZR  pestanas      (ON = activo, verde)"
+                                    : "A  enable / disable      ZL/ZR  tabs      (ON = active, green)");
 }
 
 static void pant_char() {
@@ -878,6 +894,7 @@ static int lista_total() {
         case P_CHAR: return 9;   // 8 slots + fila de efectos
         case P_SLOT: { int n = 0; for (auto& m : mods) if (m.slots.count({g_pj_actual, g_slot_actual})) n++; return n + 1; }
         case P_EFECTOS: return (int)efectos_de(g_pj_actual).size();
+        case P_PLUGINS: g_plugs = listar_plugins_todos(); return (int)g_plugs.size();
         default: return 0;
     }
 }
@@ -906,6 +923,15 @@ static void activar_fila(int idx) {
         }
     } else if (g_pant == P_SLOT) {
         elegir_mod_slot(idx);
+    } else if (g_pant == P_PLUGINS) {
+        if (idx >= 0 && idx < (int)g_plugs.size()) {
+            bool estaba = g_plugs[idx].activo;
+            bool ok = toggle_plugin(g_plugs[idx]);
+            if (ok) avisar(g_idioma == L_ES ? (estaba ? "Plugin desactivado." : "Plugin activado.")
+                                            : (estaba ? "Plugin disabled." : "Plugin enabled."));
+            else avisar(g_idioma == L_ES ? "No pude mover el plugin." : "Could not move the plugin.");
+            g_plugs = listar_plugins_todos();
+        }
     }
 }
 

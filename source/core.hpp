@@ -519,3 +519,27 @@ static int sacar_plugins(const vector<Problema>& ps) {
     return n;
 }
 
+// --- lista y toggle de plugins (activos en /plugins, desactivados en /OFF_plugins) ---
+struct Plug2 { string nombre; bool activo; };
+static bool es_nro(const string& f) {
+    string l = minus(f);
+    return l.size() > 4 && l.compare(l.size() - 4, 4, ".nro") == 0;
+}
+static vector<Plug2> listar_plugins_todos() {
+    vector<Plug2> v;
+    for (auto& f : listar(RUTA_SKYLINE + "/plugins", false)) if (es_nro(f)) v.push_back({f, true});
+    for (auto& f : listar(RUTA_SKYLINE + "/OFF_plugins", false)) if (es_nro(f)) v.push_back({f, false});
+    std::sort(v.begin(), v.end(), [](const Plug2& a, const Plug2& b) {
+        return strcasecmp(a.nombre.c_str(), b.nombre.c_str()) < 0;
+    });
+    return v;
+}
+static bool toggle_plugin(const Plug2& p) {
+    mkdirs(RUTA_SKYLINE + "/plugins");
+    mkdirs(RUTA_SKYLINE + "/OFF_plugins");
+    string a = RUTA_SKYLINE + "/plugins/" + p.nombre;
+    string b = RUTA_SKYLINE + "/OFF_plugins/" + p.nombre;
+    if (p.activo) return rename(a.c_str(), b.c_str()) == 0;   // desactivar
+    return rename(b.c_str(), a.c_str()) == 0;                 // activar
+}
+
