@@ -11,19 +11,22 @@
 
 // ------------------------------------------------------------------ tema (igual al PC)
 struct Col { Uint8 r, g, b, a; };
-static const Col C_FONDO = {0x11, 0x13, 0x1a, 255};
-static const Col C_PANEL = {0x1b, 0x1e, 0x2b, 255};
-static const Col C_PANEL2 = {0x23, 0x27, 0x38, 255};
-static const Col C_PAR = {0x1f, 0x22, 0x31, 255};
-static const Col C_SELF = {0xb0, 0x2a, 0x26, 255};   // seleccion (rojo)
-static const Col C_ORO = {0xf2, 0xb6, 0x32, 255};
-static const Col C_TXT = {0xe8, 0xe8, 0xee, 255};
-static const Col C_SUAVE = {0x9a, 0xa0, 0xb5, 255};
-static const Col C_VERDE = {0x5f, 0xd3, 0x8d, 255};
-static const Col C_ROJO = {0xff, 0x6b, 0x63, 255};
-static const Col C_CIAN = {0x6f, 0xb2, 0xff, 255};
-static const Col C_BORDE = {0x3a, 0x40, 0x5c, 255};
-static const Col C_HEADER = {0xb3, 0x1f, 0x1b, 255};
+static const Col C_FONDO = {0x15, 0x17, 0x20, 255};
+static const Col C_PANEL = {0x20, 0x23, 0x30, 255};
+static const Col C_PANEL2 = {0x29, 0x2e, 0x3d, 255};
+static const Col C_PAR = {0x24, 0x28, 0x35, 255};
+static const Col C_SELF = {0xaa, 0x34, 0x30, 255};   // seleccion (rojo)
+static const Col C_SEL_A = {0xbc, 0x46, 0x40, 255};  // degradado seleccion (arriba, mas suave)
+static const Col C_SEL_B = {0x76, 0x29, 0x26, 255};  // degradado seleccion (abajo)
+static const Col C_ORO = {0xf0, 0xbe, 0x50, 255};
+static const Col C_ORO2 = {0xd2, 0x95, 0x2e, 255};   // oro oscuro (degradados)
+static const Col C_TXT = {0xec, 0xed, 0xf3, 255};
+static const Col C_SUAVE = {0xa6, 0xac, 0xbe, 255};
+static const Col C_VERDE = {0x73, 0xd2, 0x97, 255};
+static const Col C_ROJO = {0xf2, 0x76, 0x6e, 255};
+static const Col C_CIAN = {0x7d, 0xb8, 0xff, 255};
+static const Col C_BORDE = {0x37, 0x3d, 0x52, 255};
+static const Col C_HEADER = {0xa6, 0x24, 0x20, 255};
 
 static const int W = 1280, H = 720;
 
@@ -93,6 +96,13 @@ static void para_grad(int x, int y, int w, int h, int sk, Col top, Col bot) {
         SDL_RenderDrawLine(ren, xs, y + i, xe, y + i);
     }
     para_borde(x, y, w, h, sk, bot);
+}
+// sombra suave bajo un panel/fila (profundidad, se ve menos plano)
+static void sombra(int x, int y, int w, int h, int sk) {
+    SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
+    para(x + 2, y + 3, w, h, sk, {0, 0, 0, 38});
+    para(x + 1, y + 2, w, h, sk, {0, 0, 0, 30});
+    SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
 }
 
 // cache de texturas de texto
@@ -290,7 +300,7 @@ static void dibujar_tabs() {
         int tw = ancho_texto(f_med, TABS[i]) + 30;
         bool act = (g_pant <= P_PLUGINS) ? (g_tab == i) : (i == 0);
         if (act) {
-            para_grad(x, Y_TABS, tw, H34, SK, C_ORO, {0xcf, 0x89, 0x1c, 255});
+            para_grad(x, Y_TABS, tw, H34, SK, C_ORO, C_ORO2);
             texto(f_med, TABS[i], x + SK + 12, Y_TABS + 5, {0x20, 0x14, 0x08, 255}, 0);
         } else {
             para(x, Y_TABS, tw, H34, SK, C_PANEL);
@@ -321,7 +331,8 @@ static void panel_lista() { rbox(12, Y_LISTA - 6, W - 24, Y_FOOT - Y_LISTA, 10, 
 static void fila_fondo(int iv, int fr, bool sel) {
     int y = Y_LISTA + iv * FILA, w = W - 44, sk = 9;
     if (sel) {
-        para_grad(20, y, w, FILA - 2, sk, {0xc9, 0x33, 0x2e, 255}, {0x72, 0x1b, 0x18, 255});
+        sombra(20, y, w, FILA - 2, sk);
+        para_grad(20, y, w, FILA - 2, sk, C_SEL_A, C_SEL_B);
         para_borde(20, y, w, FILA - 2, sk, C_ORO);
         para(12, y, 10, FILA - 2, 6, C_ORO);            // acento dorado inclinado
     } else {
@@ -391,6 +402,7 @@ static SDL_Texture* preview_de(const string& mod) {
     return g_prev;
 }
 static void dibujar_preview(int x, int y, int w, int h, const string& mod) {
+    sombra(x, y, w, h, 0);
     rbox(x, y, w, h, 12, C_PANEL2);
     rborde(x, y, w, h, 12, C_ORO);
     texto(f_med, "VISTA PREVIA", x + w / 2, y + 10, C_ORO, 1);
@@ -467,7 +479,8 @@ static void pant_personajes() {
             if (it != occ.end() && !it->second.empty()) act++;
             if (it != occ.end() && it->second.size() > 1) ch = true;
         }
-        if (sel) { para_grad(x, y, TILE_W, TILE_H, GSK, C_ORO, {0xcf, 0x89, 0x1c, 255});
+        sombra(x, y, TILE_W, TILE_H, GSK);
+        if (sel) { para_grad(x, y, TILE_W, TILE_H, GSK, C_ORO, C_ORO2);
                    para_borde(x, y, TILE_W, TILE_H, GSK, C_TXT); }
         else { para_grad(x, y, TILE_W, TILE_H, GSK, {0x24, 0x28, 0x3a, 255}, {0x14, 0x17, 0x22, 255});
                para_borde(x, y, TILE_W, TILE_H, GSK, ch ? C_ROJO : C_BORDE); }
@@ -577,7 +590,7 @@ static void pant_char() {
     for (int s = 0; s < 8; s++) {
         bool sel = s == g_sel;
         int y = y0 + s * 46;
-        if (sel) { para_grad(24, y, barw, 42, 11, {0xc9, 0x33, 0x2e, 255}, {0x72, 0x1b, 0x18, 255});
+        if (sel) { sombra(24, y, barw, 42, 11); para_grad(24, y, barw, 42, 11, C_SEL_A, C_SEL_B);
                    para_borde(24, y, barw, 42, 11, C_ORO); para(16, y, 10, 42, 6, C_ORO); }
         else para(24, y, barw, 42, 11, s % 2 ? C_PAR : C_PANEL2);
         char cs[6]; snprintf(cs, sizeof cs, "C%02d", s);
@@ -609,7 +622,7 @@ static void pant_slot() {
     for (int i = 0; i < fv && g_scroll + i < total; i++) {
         int idx = g_scroll + i; bool sel = idx == g_sel;
         int y = base + i * FILA;
-        if (sel) { para_grad(24, y, barw, FILA - 2, 9, {0xc9, 0x33, 0x2e, 255}, {0x72, 0x1b, 0x18, 255});
+        if (sel) { sombra(24, y, barw, FILA - 2, 9); para_grad(24, y, barw, FILA - 2, 9, C_SEL_A, C_SEL_B);
                    para_borde(24, y, barw, FILA - 2, 9, C_ORO); para(16, y, 10, FILA - 2, 6, C_ORO); }
         else para(24, y, barw, FILA - 2, 9, idx % 2 ? C_PAR : C_PANEL);
         if (idx == 0) texto(f_med, "(original del juego)", 40, y + 9, sel ? C_TXT : C_SUAVE, 0);
@@ -739,7 +752,7 @@ static void fondo_pantalla() {
         int bx = (int)(W * (0.30 + 0.26 * k));
         Sint16 vx[4] = {(Sint16)bx, (Sint16)(bx + 60), (Sint16)(bx + 60 + 220), (Sint16)(bx + 220)};
         Sint16 vy[4] = {(Sint16)H, (Sint16)H, 0, 0};
-        filledPolygonRGBA(ren, vx, vy, 4, 0xb0, 0x2a, 0x26, 14);
+        filledPolygonRGBA(ren, vx, vy, 4, 0xb0, 0x2a, 0x26, 9);
     }
     SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
 }
