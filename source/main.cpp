@@ -713,6 +713,11 @@ static void pant_plugins() {
     int base = Y_LISTA;
     rbox(12, base - 6, W - 24, (by - 12) - (base - 6), 10, C_PANEL);
     int fv = (by - 12 - base) / FILA;
+    // scroll propio (la lista es mas corta que el resto por la barra de botones)
+    if (g_sel < g_scroll) g_scroll = g_sel;
+    if (g_sel >= g_scroll + fv) g_scroll = g_sel - fv + 1;
+    if (g_scroll > std::max(0, total - fv)) g_scroll = std::max(0, total - fv);
+    if (g_scroll < 0) g_scroll = 0;
     if (total == 0)
         texto(f_med, g_idioma == L_ES ? "No hay plugins en la carpeta." : "No plugins in the folder.",
               40, base + 14, C_SUAVE, 0);
@@ -732,8 +737,8 @@ static void pant_plugins() {
         hit(20, y, W - 44, FILA - 2, HK_ROW, idx);
     }
     scrollbar(total);
-    dibujar_footer(g_idioma == L_ES ? "A  activar / desactivar      ZL/ZR  pestanas      (ON = activo, verde)"
-                                    : "A  enable / disable      ZL/ZR  tabs      (ON = active, green)");
+    dibujar_footer(g_idioma == L_ES ? "A  on/off      X  cambiar modo online      Y  sacar problemas      ZL/ZR  pestanas"
+                                    : "A  on/off      X  switch online mode      Y  remove problems      ZL/ZR  tabs");
 }
 
 static void pant_char() {
@@ -783,7 +788,7 @@ static void pant_char() {
     }
     auto& vs = occ[{g_pj_actual, g_sel}];
     dibujar_preview(1000, y0, 246, 320, (g_sel < 8 && !vs.empty()) ? mods[vs[0]].nombre : string());
-    dibujar_footer(T(S_FOOT_CHAR));
+    dibujar_footer(Ts(S_FOOT_CHAR) + (g_idioma == L_ES ? "      X  resolver choque" : "      X  resolve clash"));
 }
 
 static vector<int> efectos_de(const string& pj) {
@@ -1108,6 +1113,18 @@ int main(int, char**) {
         if (kd & HidNpadButton_X) {
             if (g_pant == P_MODS) { g_solo_activos = !g_solo_activos; g_sel = 0; g_scroll = 0; }
             else if (g_pant == P_PERSONAJES) { g_filtro = (g_filtro + 1) % 4; g_sel = 0; g_scroll = 0; }
+            else if (g_pant == P_PLUGINS) {   // dock: cambiar modo online sin tocar
+                bool next = modo_actual().find("NEXTENDO") == string::npos;
+                avisar(cambiar_modo(next, g_idioma == L_EN));
+            } else if (g_pant == P_CHAR && g_sel < 8) {   // resolver choque en 1 toque
+                auto occ = ocupacion();
+                auto& v = occ[{g_pj_actual, g_sel}];
+                if (v.size() > 1) {
+                    for (size_t k = 1; k < v.size(); k++) marcados.erase(v[k]);
+                    cambios = true;
+                    avisar(g_idioma == L_ES ? "Choque resuelto: dejé 1 skin." : "Clash resolved: kept 1 skin.");
+                }
+            }
             g_dirty = true;
         }
         if (kd & HidNpadButton_Y) {
@@ -1122,6 +1139,12 @@ int main(int, char**) {
                 cambios = true;
             } else if (g_pant == P_SLOT) {
                 dejar_un_slot_ui();
+            } else if (g_pant == P_PLUGINS) {   // dock: sacar los problemas sin tocar
+                if (!g_plug.empty()) {
+                    int n = sacar_plugins(g_plug);
+                    avisar(std::to_string(n) + (g_idioma == L_ES ? " archivo(s) a _REVISAR_Y_BORRAR." : " file(s) moved to _REVISAR_Y_BORRAR."));
+                    g_plug = revisar_plugins(); g_plugs = listar_plugins_todos();
+                }
             }
             g_dirty = true;
         }
