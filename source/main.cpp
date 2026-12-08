@@ -409,6 +409,22 @@ static void dibujar_preview(int x, int y, int w, int h, const string& mod) {
     texto(f_sml, mod.empty() ? "(slot original)" : recorta(f_sml, mod, w - 24), x + w / 2, by + bh + 10, C_TXT, 1);
 }
 
+// retrato por personaje: imagen que el usuario pone en sd:/switch/UltimateModChanger/retratos/<nombre>.png
+static std::map<string, SDL_Texture*> g_retr;
+static std::map<string, SDL_Point> g_retr_sz;
+static SDL_Texture* retrato_de(const string& pj) {
+    auto it = g_retr.find(pj);
+    if (it != g_retr.end()) return it->second;
+    SDL_Texture* t = nullptr; int w = 0, h = 0;
+    const char* ext[] = {".png", ".jpg", ".jpeg", nullptr};
+    for (int e = 0; ext[e] && !t; e++) {
+        string p = string(ROOT) + "switch/UltimateModChanger/retratos/" + pj + ext[e];
+        if (existe(p)) t = cargar_img(p.c_str(), &w, &h);
+    }
+    g_retr[pj] = t; g_retr_sz[pj] = {w, h};
+    return t;
+}
+
 // arma un set aleatorio de mods sin choques
 static void random_loadout() {
     marcados.clear();
@@ -456,12 +472,22 @@ static void pant_personajes() {
         else { para_grad(x, y, TILE_W, TILE_H, GSK, {0x24, 0x28, 0x3a, 255}, {0x14, 0x17, 0x22, 255});
                para_borde(x, y, TILE_W, TILE_H, GSK, ch ? C_ROJO : C_BORDE); }
         Col tc = sel ? Col{0x20, 0x14, 0x08, 255} : C_TXT;
-        // "retrato" placeholder (inicial) -- mas adelante va foto del personaje
+        // retrato del personaje (si hay imagen en la carpeta retratos/) o la inicial
         int bxp = x + 14 + GSK / 2, byp = y + 16;
         para(bxp, byp, 52, 52, 8, sel ? Col{0x11, 0x13, 0x1a, 255} : Col{0x0e, 0x10, 0x16, 255});
         string nom = nombre_pj(pj);
-        string ini(1, (char)toupper((unsigned char)(nom.empty() ? '?' : nom[0])));
-        texto(f_big, ini, bxp + 30, byp + 8, C_ORO, 1);
+        SDL_Texture* rt = retrato_de(pj);
+        if (rt) {
+            SDL_Point sz = g_retr_sz[pj];
+            int side = std::min(sz.x, sz.y);
+            if (side < 1) side = 1;
+            SDL_Rect src{(sz.x - side) / 2, (sz.y - side) / 2, side, side};   // recorte cuadrado al centro
+            SDL_Rect dst{bxp + 4, byp + 4, 44, 44};
+            SDL_RenderCopy(ren, rt, &src, &dst);
+        } else {
+            string ini(1, (char)toupper((unsigned char)(nom.empty() ? '?' : nom[0])));
+            texto(f_big, ini, bxp + 30, byp + 8, C_ORO, 1);
+        }
         texto(f_med, recorta(f_med, nom, TILE_W - 90), x + 78, y + 22, tc, 0);
         Col bc = ch ? C_ROJO : (act > 0 ? C_VERDE : C_SUAVE);
         para(x + 78, y + 56, TILE_W - 98, 30, 6, sel ? Col{0x11, 0x13, 0x1a, 220} : Col{0x0e, 0x10, 0x16, 200});
