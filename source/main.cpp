@@ -1264,13 +1264,25 @@ static void accion_boton(int id) {
 
 static void fondo_pantalla() {
     grad_v(0, 0, W, H, {0x14, 0x0c, 0x10, 255}, {0x05, 0x04, 0x06, 255});
+    // arte de fondo (romfs:/fondo.jpg) como wallpaper, igual que en la version de PC
+    if (g_fondo && g_fondo_w > 0 && g_fondo_h > 0) {
+        double s = std::max((double)W / g_fondo_w, (double)H / g_fondo_h);   // cover-fit
+        int dw = (int)(g_fondo_w * s), dh = (int)(g_fondo_h * s);
+        SDL_Rect d{(W - dw) / 2, (H - dh) / 2, dw, dh};
+        SDL_SetTextureBlendMode(g_fondo, SDL_BLENDMODE_NONE);
+        SDL_RenderCopy(ren, g_fondo, nullptr, &d);
+        // velo oscuro para legibilidad (mas oscuro hacia abajo, donde van las listas)
+        SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
+        for (int y = 0; y < H; y++) {
+            int a = 120 + (int)(110.0 * y / H);           // 120 (arriba) -> 230 (abajo)
+            SDL_SetRenderDrawColor(ren, 0x0a, 0x06, 0x08, a);
+            SDL_RenderDrawLine(ren, 0, y, W, y);
+        }
+    }
     SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
-    // glow rojo arriba-centro (varias elipses de baja opacidad = halo suave)
+    // glow rojo arriba-centro (halo suave)
     for (int i = 0; i < 3; i++)
-        filledEllipseRGBA(ren, W / 2, (int)(H * 0.02), (int)(W * 0.44), (int)(H * 0.32), 0xe0, 0x2a, 0x24, 24);
-    // textura diagonal muy sutil
-    SDL_SetRenderDrawColor(ren, 255, 255, 255, 5);
-    for (int i = -H; i < W; i += 26) SDL_RenderDrawLine(ren, i, 0, i + H, H);
+        filledEllipseRGBA(ren, W / 2, (int)(H * 0.02), (int)(W * 0.44), (int)(H * 0.32), 0xe0, 0x2a, 0x24, 20);
     SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
 }
 

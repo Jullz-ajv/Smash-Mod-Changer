@@ -1497,10 +1497,21 @@ class Gestor(tk.Tk):
         cv.pack(fill="x")
         self._cab = cv
         aqui = RES
+        # logo escalado para que se vea el hexagono COMPLETO (sin bordes laterales por recorte)
+        lado = self.px(68)
+        self._logo_cab = None
         try:
-            self._logo_cab = tk.PhotoImage(file=os.path.join(aqui, "logo_blanco.png"))
+            from PIL import Image as _IM, ImageTk as _ITK
+            im = _IM.open(os.path.join(aqui, "logo_blanco.png")).convert("RGBA")
+            im = im.resize((lado, lado), _IM.LANCZOS)
+            self._logo_cab = _ITK.PhotoImage(im)
         except Exception:
-            self._logo_cab = None
+            try:
+                base = tk.PhotoImage(file=os.path.join(aqui, "logo_blanco.png"))
+                fac = max(1, round(base.width() / max(1, lado)))
+                self._logo_cab = base.subsample(fac, fac)
+            except Exception:
+                self._logo_cab = None
 
         self._fondo_cache = None
 
