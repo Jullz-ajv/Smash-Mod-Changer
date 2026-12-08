@@ -25,9 +25,11 @@ jobs:
       - uses: actions/checkout@v4
       - name: Instalar SDL2 (portlibs)
         run: |
-          dkp-pacman -Sy --noconfirm || pacman -Sy --noconfirm
-          dkp-pacman -S --noconfirm --needed switch-sdl2 switch-sdl2_ttf switch-sdl2_gfx switch-sdl2_image || \
-          pacman -S --noconfirm --needed switch-sdl2 switch-sdl2_ttf switch-sdl2_gfx switch-sdl2_image
+          for i in 1 2 3 4 5 6; do
+            dkp-pacman -S --noconfirm --needed switch-sdl2 switch-sdl2_ttf switch-sdl2_gfx switch-sdl2_image && ok=1 && break
+            echo "servidor de devkitPro fallo (intento $i), reintentando en 25s..."; sleep 25
+          done
+          test -n "$ok"
       - name: Compilar
         run: make
       - uses: actions/upload-artifact@v4
