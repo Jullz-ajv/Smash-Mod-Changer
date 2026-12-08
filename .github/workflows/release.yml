@@ -27,7 +27,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="${{ steps.v.outputs.tag }}"
-          cat > notas.md <<'NOTAS'
+          if [ -f "RELEASE_NOTES_$TAG.md" ]; then
+            cp "RELEASE_NOTES_$TAG.md" notas.md
+          else
+            cat > notas.md <<'NOTAS'
           Smash Mod Changer.
 
           - **Switch:** `UltimateModChanger.nro` -> copialo a `sd:/switch/UltimateModChanger/` y abrelo desde el menu de homebrew.
@@ -35,6 +38,7 @@ jobs:
 
           Ambos editan los perfiles de mods de ARCropolis. Nunca borran nada: lo que sobra va a `_REVISAR_Y_BORRAR`.
           NOTAS
+          fi
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" dist/UltimateModChanger.nro dist/UltimateModChanger.exe --clobber
             gh release edit "$TAG" --notes-file notas.md --title "Smash Mod Changer $TAG"
