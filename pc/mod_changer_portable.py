@@ -28,14 +28,10 @@ import tkinter.font as tkfont
 from tkinter import ttk, messagebox, simpledialog, filedialog
 
 # ---------------------------------------------------------------- constantes
-NOMBRES_PERFIL = {
-    "1154384528486163014": "Perfil Link (Nintendo)",
-    "1152921504611340241": "Perfil Mario (Nextendo/offline party)",
-}
+# Los nombres de los perfiles ya NO son fijos: cada usuario pone los suyos
+# (se guardan en umc_config.json). Por defecto se muestran como "Consola XXXXX".
 PLUGINS_NEXTENDO = ("libssbu_online_deluxe.nro", "libssbu_pia_manager.nro", "libssbusync.nro",
                     "libnx_over.nro", "libimgui_smash.nro", "libarc_network.nro")
-ID_EMUMMC = "1152921504611340241"
-ID_SYSNAND = "1154384528486163014"
 PLUGINS_ULTS = ("libarcropolis.nro", "libsmashline_plugin.nro", "libnro_hook.nro", "libparam_config.nro",
                 "libthe_csk_collection.nro", "libone_slot_eff.nro", "libstage_config.nro")
 WS_ULTS = "Ultimate S"
@@ -391,7 +387,8 @@ RUTA_CONFIG_APP = os.path.join(AQUI, "umc_config.json")
 
 def cargar_config():
     cfg = {"pc_mods": PC_MODS_DEFECTO, "carpetas": dict(CARPETAS_DEFECTO),
-           "sd_preferida": "", "configurado": False}
+           "sd_preferida": "", "configurado": False,
+           "perfiles": {}, "id_online": "", "id_party": ""}
     try:
         with open(RUTA_CONFIG_APP, "r", encoding="utf-8") as f:
             d = json.load(f)
@@ -399,6 +396,10 @@ def cargar_config():
             cfg["pc_mods"] = d["pc_mods"]
         cfg["sd_preferida"] = d.get("sd_preferida", "") or ""
         cfg["configurado"] = bool(d.get("configurado", False))
+        if isinstance(d.get("perfiles"), dict):
+            cfg["perfiles"] = {str(k): str(v) for k, v in d["perfiles"].items() if str(v).strip()}
+        cfg["id_online"] = str(d.get("id_online", "") or "")
+        cfg["id_party"] = str(d.get("id_party", "") or "")
         c = d.get("carpetas", {})
         for k in CARPETAS_DEFECTO:
             v = c.get(k)
@@ -842,6 +843,10 @@ class Gestor(tk.Tk):
     def __init__(self):
         super().__init__()
         self.cfg = cargar_config()
+        # Perfiles configurables por usuario (no hay nombres fijos)
+        self.nombres_perfil = dict(self.cfg.get("perfiles", {}))
+        self.id_online = self.cfg.get("id_online", "") or ""   # perfil de online oficial
+        self.id_party = self.cfg.get("id_party", "") or ""     # perfil de Nextendo / fiesta offline
         self.title("Ultimate Mod Changer (portable)")
         aqui = RES
         # En Windows: ID propio para que la barra de tareas use NUESTRO icono
@@ -1225,10 +1230,11 @@ class Gestor(tk.Tk):
         ttk.Label(modo, text="Online:").pack(side="left")
         self.lbl_modo = ttk.Label(modo, text="-", width=40)
         self.lbl_modo.pack(side="left", padx=4)
-        ttk.Button(modo, text="Modo NINTENDO (Perfil Link)", command=lambda: self.cambiar_modo("nintendo")).pack(side="left", padx=self.px(4))
-        ttk.Button(modo, text="Modo NEXTENDO (Perfil Mario)", command=lambda: self.cambiar_modo("nextendo")).pack(side="left", padx=self.px(4))
+        ttk.Button(modo, text="Modo ONLINE OFICIAL (apaga Nextendo)", command=lambda: self.cambiar_modo("nintendo")).pack(side="left", padx=self.px(4))
+        ttk.Button(modo, text="Modo NEXTENDO (enciende plugins)", command=lambda: self.cambiar_modo("nextendo")).pack(side="left", padx=self.px(4))
         ttk.Button(modo, text="⚡ Modo ULTIMATE S", command=self.modo_ultimate_s, style="Oro.TButton").pack(side="left", padx=self.px(4))
         ttk.Button(modo, text="Salir de Ultimate S", command=self.salir_ultimate_s).pack(side="left", padx=self.px(4))
+        ttk.Button(modo, text="⚙ Perfiles", command=self.dialogo_asignar_modos).pack(side="right", padx=self.px(4))
 
         self.nb = ttk.Notebook(self)
         self.nb.pack(fill="both", expand=True, padx=self.px(14), pady=(self.px(6), self.px(12)))
@@ -1323,6 +1329,7 @@ class Gestor(tk.Tk):
                          ("Nuevo perfil", self.nuevo_ws),
                          ("Renombrar...", self.renombrar_mod),
                          ("Cambiar slot...", self.dialogo_slot),
+                         ("🎯 Dejar 1 solo slot...", self.dialogo_slot_unico),
                          ("Restaurar...", self.restaurar_respaldo),
                          ("Exportar CSV", self.exportar_lista)):
             ttk.Button(abajo2, text=txt, command=cmd).pack(side="left", padx=self.px(4))
@@ -1977,7 +1984,7 @@ class Gestor(tk.Tk):
             for prof in sorted(os.listdir(ru)):
                 rp = os.path.join(ru, prof)
                 if os.path.isfile(os.path.join(rp, "workspace_list")) or os.path.isfile(os.path.join(rp, "presets")):
-                    self.perfiles.append((usuario + "/" + prof, rp, NOMBRES_PERFIL.get(usuario, "Consola " + usuario[-5:])))
+                    self.perfiles.append((usuario + "/" + prof, rp, self.nombre_perfil(usuario)))
         def _etq(p):
             t = ultimo_uso_switch(p[1])
             return p[2] + (time.strftime("  · uso %d-%m %H:%M", time.localtime(t)) if t else "")
@@ -2686,7 +2693,7 @@ class Gestor(tk.Tk):
             msg += (f"\n◐ Saco {len(fuera_v)} 'para revisar' (si el autor dice wifi-safe, actívalos a mano):\n{lista(fuera_v)}\n")
         if nombre in self.workspaces:
             msg += f"\nYa existe '{nombre}': lo reemplazo (queda respaldo).\n"
-        msg += "\nOjo: hazlo en el Perfil Link (Nintendo), que es el del online oficial. ¿Sigo?"
+        msg += f"\nOjo: hazlo en {self.nombre_online()}, que es el del online oficial. ¿Sigo?"
         if not messagebox.askyesno("Perfil seguro para online", msg):
             return
         self._guardar_ws_como(nombre, set(aptos))
@@ -3237,8 +3244,8 @@ class Gestor(tk.Tk):
                 else:
                     log.append("[NO ENCONTRADO] " + f)
         self.actualizar_modo()
-        fin = ("Expulsa la SD, sal del modo USB en Hekate y entra a Smash con el Perfil Link (Nintendo)." if modo == "nintendo"
-               else "Expulsa la SD, sal del modo USB en Hekate y entra a Smash con el Perfil Mario (Nextendo/offline party).")
+        fin = (f"Expulsa la SD, sal del modo USB en Hekate y entra a Smash con {self.nombre_online()}." if modo == "nintendo"
+               else f"Expulsa la SD, sal del modo USB en Hekate y entra a Smash con {self.nombre_party()}.")
         messagebox.showinfo("MODO " + modo.upper(), "\n".join(log) + "\n\n" + fin)
 
     # ============================================================ Ultimate S (solo emuMMC)
@@ -3261,6 +3268,89 @@ class Gestor(tk.Tk):
             pass
         return None
 
+    def nombre_perfil(self, uid):
+        """Nombre que el usuario le puso a ese perfil, o 'Consola XXXXX' por defecto."""
+        n = self.nombres_perfil.get(uid)
+        return n if n else ("Consola " + uid[-5:] if uid else "Consola")
+
+    def nombre_online(self):
+        return self.nombre_perfil(self.id_online) if self.id_online else "tu perfil de online oficial"
+
+    def nombre_party(self):
+        return self.nombre_perfil(self.id_party) if self.id_party else "tu perfil de Nextendo"
+
+    def _ids_detectados(self):
+        """IDs de usuario (cuentas Switch) que tienen perfiles en la SD."""
+        vistos = []
+        for clave, _, _ in self.perfiles:
+            uid = clave.split("/")[0]
+            if uid not in vistos:
+                vistos.append(uid)
+        return vistos
+
+    def _asegurar_perfil_party(self):
+        """Si no está asignado cuál es el perfil de Nextendo, lo pregunta y lo guarda."""
+        if self.id_party and self.id_party in self._ids_detectados():
+            return True
+        return self.dialogo_asignar_modos(foco="party")
+
+    def dialogo_asignar_modos(self, foco=None):
+        """Nombrar cada perfil de la Switch y marcar cuál es el de online oficial y cuál el de Nextendo."""
+        if not self.sd or not self.perfiles:
+            messagebox.showinfo("Perfiles", "Primero carga la SD para ver tus perfiles.")
+            return False
+        ids = self._ids_detectados()
+        win = tk.Toplevel(self)
+        win.title("Perfiles de la consola")
+        win.configure(bg=C_FONDO)
+        win.after(10, lambda: barra_oscura(win))
+        win.transient(self)
+        win.grab_set()
+        ttk.Label(win, padding=8, justify="left",
+                  text="Ponle nombre a cada perfil de tu Switch y marca cuál usas para el online\n"
+                       "oficial de Nintendo y cuál para Nextendo. Se guarda en este PC.").pack(anchor="w")
+        marco = ttk.Frame(win, padding=8)
+        marco.pack(fill="x")
+        for c, t in enumerate(("Perfil", "Nombre que quieras", "Online oficial", "Nextendo")):
+            ttk.Label(marco, text=t).grid(row=0, column=c, sticky="w", padx=6, pady=(0, 4))
+        var_online = tk.StringVar(value=self.id_online if self.id_online in ids else "")
+        var_party = tk.StringVar(value=self.id_party if self.id_party in ids else "")
+        entradas = {}
+        for i, uid in enumerate(ids):
+            ttk.Label(marco, text="Consola " + uid[-5:]).grid(row=i + 1, column=0, sticky="w", pady=2)
+            e = ttk.Entry(marco, width=34)
+            e.insert(0, self.nombres_perfil.get(uid, ""))
+            e.grid(row=i + 1, column=1, padx=6, pady=2)
+            entradas[uid] = e
+            ttk.Radiobutton(marco, variable=var_online, value=uid).grid(row=i + 1, column=2)
+            ttk.Radiobutton(marco, variable=var_party, value=uid).grid(row=i + 1, column=3)
+
+        def ok():
+            if var_online.get() and var_online.get() == var_party.get():
+                messagebox.showerror("Perfiles", "El mismo perfil no puede ser el de online oficial y el de Nextendo.", parent=win)
+                return
+            for uid, e in entradas.items():
+                nombre = e.get().strip()
+                if nombre:
+                    self.nombres_perfil[uid] = nombre
+                else:
+                    self.nombres_perfil.pop(uid, None)
+            self.id_online = var_online.get()
+            self.id_party = var_party.get()
+            self.cfg["perfiles"] = dict(self.nombres_perfil)
+            self.cfg["id_online"] = self.id_online
+            self.cfg["id_party"] = self.id_party
+            guardar_config(self.cfg)
+            win.destroy()
+            self.elegir_sd(self.sd)   # refresca los nombres en la lista
+
+        bo = ttk.Frame(win, padding=8)
+        bo.pack(fill="x")
+        ttk.Button(bo, text="Guardar", command=ok, style="Oro.TButton").pack(side="right", padx=4)
+        ttk.Button(bo, text="Cancelar", command=win.destroy).pack(side="right")
+        win.wait_window()
+        return bool(self.id_party)
+
     def _perfil_consola(self, uid):
         for i, (clave, rp, _) in enumerate(self.perfiles):
             if clave.split("/")[0] == uid:
@@ -3273,10 +3363,12 @@ class Gestor(tk.Tk):
             return
         if not self._confirmar_descartar():
             return
-        i_emu, rp_emu = self._perfil_consola(ID_EMUMMC)
+        if not self._asegurar_perfil_party():
+            return
+        i_emu, rp_emu = self._perfil_consola(self.id_party)
         if rp_emu is None:
-            messagebox.showerror("Ultimate S", "No encontré la configuración de ARCropolis del Perfil Mario en esta SD.\n"
-                                 "Abre Smash una vez con el Perfil Mario para que ARCropolis la cree.")
+            messagebox.showerror("Ultimate S", f"No encontré la configuración de ARCropolis de {self.nombre_party()} en esta SD.\n"
+                                 f"Abre Smash una vez con ese perfil para que ARCropolis la cree.")
             return
         mods = self._mods_ults()
         if not mods:
@@ -3344,7 +3436,7 @@ class Gestor(tk.Tk):
         hs = {hash_mod(m) for m in mods}
         sacados = 0
         for clave, rp, _ in self.perfiles:
-            if clave.split("/")[0] == ID_EMUMMC:
+            if clave.split("/")[0] == self.id_party:
                 continue
             for a in set(leer_json(os.path.join(rp, "workspace_list"), {}).values()) | {"presets"}:
                 r = os.path.join(rp, a)
@@ -3358,22 +3450,24 @@ class Gestor(tk.Tk):
         self.cb_ws.set(WS_ULTS)
         self.elegir_ws(WS_ULTS, preguntar=False)
         self._actualizar_activo()
-        txt = (f"MODO ULTIMATE S listo (Perfil Mario):\n\n✔ Perfil '{WS_ULTS}' activo SOLO con: {', '.join(mods)}\n"
+        txt = (f"MODO ULTIMATE S listo ({self.nombre_party()}):\n\n✔ Perfil '{WS_ULTS}' activo SOLO con: {', '.join(mods)}\n"
                f"✔ Todos tus otros mods quedan apagados (siguen en la SD, no se borra nada)\n"
                f"✔ Tu perfil anterior '{antes}' quedó guardado para 'Salir de Ultimate S'\n")
         if sacados:
-            txt += f"✔ Lo saqué de {sacados} perfil(es) del Perfil Link\n"
+            txt += f"✔ Lo saqué de {sacados} perfil(es) de {self.nombre_online()}\n"
         if log:
             txt += "\n" + "\n".join(log) + "\n"
         if faltan:
             txt += "\n⚠ Faltan: " + ", ".join(faltan) + "\n"
-        txt += "\nExpulsa la SD de forma segura, sal del USB en Hekate y entra a Smash con el Perfil Mario.\nNUNCA lo uses con el Perfil Link (online oficial)."
+        txt += f"\nExpulsa la SD de forma segura, sal del USB en Hekate y entra a Smash con {self.nombre_party()}.\nNUNCA lo uses con {self.nombre_online()} (online oficial)."
         messagebox.showinfo("Ultimate S", txt)
 
     def salir_ultimate_s(self):
         if not self.sd:
             return
-        i_emu, rp_emu = self._perfil_consola(ID_EMUMMC)
+        if not self._asegurar_perfil_party():
+            return
+        i_emu, rp_emu = self._perfil_consola(self.id_party)
         if rp_emu is None:
             return
         antes = leer_texto(os.path.join(rp_emu, "_umc_antes_de_ultimate_s")).strip()
@@ -3404,7 +3498,7 @@ class Gestor(tk.Tk):
         self.elegir_ws(antes, preguntar=False)
         self._actualizar_activo()
         extra = ("\n\nPlugins de Ultimate S apagados (a OFF_plugins): " + ", ".join(sacados)) if sacados else ""
-        messagebox.showinfo("Ultimate S", f"Listo: el Perfil Mario vuelve a cargar tu perfil '{antes}' con tus mods de siempre.\n"
+        messagebox.showinfo("Ultimate S", f"Listo: {self.nombre_party()} vuelve a cargar tu perfil '{antes}' con tus mods de siempre.\n"
                                           "Ultimate S queda en la SD, pero apagado." + extra)
 
     def _copiar_ults(self, pack, despues):
@@ -3594,6 +3688,141 @@ class Gestor(tk.Tk):
         if avisos:
             txt += "\n\nOjo:\n- " + "\n- ".join(sorted(avisos))
         messagebox.showinfo("Cambio de slot", txt)
+
+    def dialogo_slot_unico(self):
+        """Para un mod con varios slots (C00-C07): elegir UN solo slot para dejar activo,
+        pudiendo además cambiarlo de destino. Se crea una copia solo con ese slot."""
+        m = self._mod_sel()
+        if not m:
+            messagebox.showinfo("Dejar 1 solo slot", "Selecciona un solo mod de la lista (un clic) y vuelve a apretar el botón.")
+            return
+        inf = self.info.get(m) or analizar_mod(os.path.join(self.sd, "ultimate", "mods", m))
+        slots = sorted(inf["slots"])
+        if not slots:
+            messagebox.showinfo("Dejar 1 solo slot", "No encontré slots (cXX) en este mod. Puede ser un escenario, UI o efecto global.")
+            return
+        if len(slots) == 1:
+            messagebox.showinfo("Dejar 1 solo slot", f"Este mod ya trae un solo slot (C{fmt_slot(slots[0])}). Si quieres cambiarlo de lugar, usa 'Cambiar slot...'.")
+            return
+        win = tk.Toplevel(self)
+        win.configure(bg=C_FONDO)
+        win.after(10, lambda: barra_oscura(win))
+        win.title("Dejar 1 solo slot")
+        win.transient(self)
+        win.grab_set()
+        ttk.Label(win, padding=8, justify="left",
+                  text=f"Mod: {m}\nEste mod trae {len(slots)} slots. Elige UNO para dejarlo activo.\n"
+                       "Se crea una COPIA solo con ese slot (el original no se toca).").pack(anchor="w")
+        marco = ttk.Frame(win, padding=8)
+        marco.pack(fill="x")
+        var_src = tk.IntVar(value=slots[0])
+        ttk.Label(marco, text="Slot que quiero dejar:").grid(row=0, column=0, sticky="w", pady=(0, 4))
+        cont = ttk.Frame(marco)
+        cont.grid(row=1, column=0, columnspan=3, sticky="w")
+        for i, sl in enumerate(slots):
+            ttk.Radiobutton(cont, text=f"C{fmt_slot(sl)}", value=sl, variable=var_src).grid(row=0, column=i, padx=4)
+        ttk.Label(marco, text="Ponerlo en el slot:").grid(row=2, column=0, sticky="w", pady=(10, 2))
+        cb_dst = ttk.Combobox(marco, values=[f"C{fmt_slot(i)}" for i in range(8)], width=6, state="readonly")
+        cb_dst.set(f"C{fmt_slot(slots[0])}")
+        cb_dst.grid(row=2, column=1, sticky="w", pady=(10, 2))
+        ttk.Label(marco, text="(déjalo igual si no quieres moverlo)", foreground=C_SUAVE).grid(row=2, column=2, sticky="w", padx=6)
+        ttk.Label(marco, text="Nombre de la copia:").grid(row=3, column=0, sticky="w", pady=(10, 2))
+        var_nombre = tk.StringVar(value=f"{m} (solo C{fmt_slot(slots[0])})")
+        ttk.Entry(marco, textvariable=var_nombre, width=46).grid(row=3, column=1, columnspan=2, sticky="w", pady=(10, 2))
+
+        def on_src(*a):
+            cb_dst.set(f"C{fmt_slot(var_src.get())}")
+            var_nombre.set(f"{m} (solo C{fmt_slot(var_src.get())})")
+        var_src.trace_add("write", on_src)
+
+        var_act = tk.BooleanVar(value=True)
+        ttk.Checkbutton(win, padding=(8, 0), variable=var_act,
+                        text="En el perfil que estoy editando: activar la copia y apagar el original").pack(anchor="w")
+
+        def ok():
+            src = var_src.get()
+            mm = re.fullmatch(r'[cC]?\s*(\d{1,3})', cb_dst.get().strip())
+            if not mm:
+                messagebox.showerror("Slot inválido", "Elige el slot destino (C00 ... C07).", parent=win)
+                return
+            dst = int(mm.group(1))
+            nombre = var_nombre.get().strip()
+            if not nombre or nombre == m or os.path.exists(os.path.join(self.sd, "ultimate", "mods", nombre)):
+                messagebox.showerror("Nombre", "Elige un nombre nuevo que no exista en la carpeta de mods.", parent=win)
+                return
+            win.destroy()
+            self.crear_slot_unico(m, nombre, src, dst, var_act.get())
+
+        b = ttk.Frame(win, padding=8)
+        b.pack(fill="x")
+        ttk.Button(b, text="Crear copia", command=ok, style="Oro.TButton").pack(side="right", padx=4)
+        ttk.Button(b, text="Cancelar", command=win.destroy).pack(side="right")
+
+    def crear_slot_unico(self, mod, nombre, src, dst, activar):
+        origen = os.path.join(self.sd, "ultimate", "mods", mod)
+        destino = os.path.join(self.sd, "ultimate", "mods", nombre)
+        tok = re.compile(r'(?i)(?<![0-9])c(\d{2,3})(?![0-9])')
+
+        def slots_en(path):
+            return set(int(x) for x in tok.findall(path))
+
+        def remap(t):
+            if src == dst:
+                return t
+            return cambiar_slot_texto(cambiar_slot_texto(t, src, 900 + dst), 900 + dst, dst)
+
+        avisos = set()
+        self.config(cursor="watch")
+        self.update()
+        n = 0
+        try:
+            for raiz, dirs, archivos in os.walk(origen):
+                rel_dir = os.path.relpath(raiz, origen)
+                for a in archivos:
+                    rel = (a if rel_dir == "." else os.path.join(rel_dir, a)).replace("\\", "/")
+                    sset = slots_en(rel)
+                    if sset and src not in sset:
+                        continue
+                    nuevo = remap(rel) if src in sset else rel
+                    dst_f = os.path.join(destino, *nuevo.split("/"))
+                    os.makedirs(os.path.dirname(dst_f), exist_ok=True)
+                    al = a.lower()
+                    if al == "config.json" or al.endswith(".xmsbt"):
+                        try:
+                            with open(os.path.join(raiz, a), "r", encoding="utf-8-sig") as f:
+                                txt = f.read()
+                            with abrir_sd(dst_f) as f:
+                                f.write(remap(txt))
+                        except UnicodeDecodeError:
+                            shutil.copy2(os.path.join(raiz, a), dst_f)
+                        if al == "config.json":
+                            avisos.add("Trae config.json: revisa que no queden referencias a los otros slots.")
+                    else:
+                        shutil.copy2(os.path.join(raiz, a), dst_f)
+                    if al.endswith(".eff") and not re.search(r'_c\d{2,3}\.eff$', al):
+                        avisos.add("Tiene efectos GLOBALES (de todos los slots): esos no se separan por slot.")
+                    if al.endswith(".nro"):
+                        avisos.add("Trae plugin propio (.nro): puede seguir apuntando a varios slots.")
+                    n += 1
+        finally:
+            self.config(cursor="")
+        if n == 0:
+            messagebox.showerror("Dejar 1 solo slot", f"No encontré archivos del slot C{fmt_slot(src)} en este mod.")
+            return
+        self.mods = sorted(self.mods + [nombre], key=str.lower)
+        self.info[nombre] = analizar_mod(destino)
+        if activar:
+            self.marcados.discard(mod)
+            self.marcados.add(nombre)
+            self.cambios = True
+        self.refrescar_lista()
+        txt = (f"Listo: creé '{nombre}' ({n} archivos) solo con C{fmt_slot(src)}"
+               + (f" puesto en C{fmt_slot(dst)}" if src != dst else "") + ".\nEl mod original quedó intacto.")
+        if activar:
+            txt += "\n\nAprieta 'Guardar cambios' para dejarlo activo en el perfil."
+        if avisos:
+            txt += "\n\nOjo:\n- " + "\n- ".join(sorted(avisos))
+        messagebox.showinfo("Dejar 1 solo slot", txt)
 
     # ============================================================ personajes
     def _ocupacion(self, conjunto):
