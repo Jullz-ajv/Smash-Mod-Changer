@@ -9,6 +9,7 @@ Formato: versión más reciente arriba. Nunca borra nada (lo que sobra va a `_RE
 - **Sonido** rediseñado (ataque + cola exponencial + armónicos) con tonos distintos para navegar, **seleccionar** (sube) y **volver** (baja).
 - **Touch más fluido**: la lista ya no se reconstruye en cada frame durante el scroll (mantiene 60fps) e inercia más suave.
 - **Fundido** rápido al cambiar de pantalla/pestaña.
+- **Arreglado**: al salir con B de un slot de skins vuelves al mismo slot (antes la inercia del touch se "colaba" y la selección saltaba al C00).
 
 ## v2.4.0
 **Switch**
