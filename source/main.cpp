@@ -1087,7 +1087,14 @@ static void pant_personajes() {
             if (it != occ.end() && it->second.size() > 1) ch = true;
         }
         int pa_h = TILE_H - NAMEBAR;            // zona de retrato
-        if (sel) glow(x, y, TILE_W, TILE_H, GSK, C_SELF);
+        if (sel) {
+            glow(x, y, TILE_W, TILE_H, GSK, C_SELF);
+            Uint32 se = SDL_GetTicks() - g_sel_t;          // selector dorado que "aterriza" sobre el tile
+            if (se < 180) {
+                double p = se / 180.0; int a = (int)(210 * (1.0 - p)); int gw = (int)(7 * (1.0 - p));
+                para_borde(x - gw, y - gw, TILE_W + 2 * gw, TILE_H + 2 * gw, GSK, Col{C_ORO.r, C_ORO.g, C_ORO.b, (Uint8)a});
+            }
+        }
         // cuerpo del tile
         para_grad(x, y, TILE_W, TILE_H, GSK, {0x24, 0x1b, 0x20, 255}, {0x10, 0x0c, 0x10, 255});
         string nom = nombre_pj(pj);
@@ -1602,7 +1609,7 @@ static void accion_boton(int id) {
     }
 }
 
-static void fondo_pantalla() {
+static void fondo_pantalla(bool glow = true) {
     grad_v(0, 0, W, H, {0x14, 0x0c, 0x10, 255}, {0x05, 0x04, 0x06, 255});
     // arte de fondo (romfs:/fondo.jpg) como wallpaper, igual que en la version de PC
     if (g_fondo && g_fondo_w > 0 && g_fondo_h > 0) {
@@ -1619,10 +1626,12 @@ static void fondo_pantalla() {
             SDL_RenderDrawLine(ren, 0, y, W, y);
         }
     }
-    SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
-    // glow rojo arriba-centro (halo suave)
-    for (int i = 0; i < 3; i++)
-        filledEllipseRGBA(ren, W / 2, (int)(H * 0.02), (int)(W * 0.44), (int)(H * 0.32), 0xe0, 0x2a, 0x24, 20);
+    if (glow) {
+        SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
+        // glow rojo arriba-centro (halo suave)
+        for (int i = 0; i < 3; i++)
+            filledEllipseRGBA(ren, W / 2, (int)(H * 0.02), (int)(W * 0.44), (int)(H * 0.32), 0xe0, 0x2a, 0x24, 20);
+    }
     SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
 }
 
@@ -1691,7 +1700,7 @@ static void pant_gb() {
     for (int i = 0; i <= fv && g_scroll + i < (int)g_gb.size(); i++) {
         int idx = g_scroll + i; bool sel = idx == g_sel;
         int y = base + i * FILA - g_scroll_off;
-        if (sel) para_grad(16, y, W - 60, FILA - 4, 9, C_SEL_A, C_SEL_B);
+        if (sel) { para_grad(16, y, W - 60, FILA - 4, 9, C_SEL_A, C_SEL_B); para(16, y, marca_w(), FILA - 4, 6, C_ORO); }
         else { para(16, y, W - 60, FILA - 4, 9, C_PANEL); para_borde(16, y, W - 60, FILA - 4, 9, C_BORDE); }
         texto(f_med, recorta(f_med, g_gb[idx].nombre, W - 130), 40, y + dy_fila(f_med), sel ? C_TXT : C_SUAVE, 0);
         hit(16, y, W - 60, FILA - 4, HK_ROW, idx);
@@ -1888,7 +1897,7 @@ int main(int argc, char** argv) {
             if (!primero && el > 250 && (kd || toque)) { son_ok(); break; }   // cualquier boton o toque entra
             primero = false;
             double fade = el < 450 ? (double)el / 450.0 : 1.0;
-            fondo_pantalla();
+            fondo_pantalla(false);   // sin el halo rojo superior (chocaba con el logo)
             int lsz = 240;
             if (g_logo) {
                 SDL_SetTextureAlphaMod(g_logo, (Uint8)(255 * fade));
@@ -1930,6 +1939,26 @@ int main(int argc, char** argv) {
         u64 dirs = HidNpadButton_AnyUp | HidNpadButton_AnyDown;
         u64 kdir = kd;
         if (kh & dirs) { rep++; if (rep > 18 && rep % 3 == 0) kdir |= (kh & dirs); } else rep = 0;
+
+        // transicion touch -> flechas: congela el scroll en fila entera y pone la seleccion en lo visible,
+        // asi la flecha mueve la SELECCION y no arrastra toda la lista (salvo en los extremos)
+        if ((kdir & dirs) && (g_touch_scroll || g_rest || g_scroll_off != 0)) {
+            g_touch_scroll = false; g_rest = false; g_fling = 0;
+            if (g_pant == P_PERSONAJES) {
+                if (g_scroll_off > (TILE_H + GAPY) / 2) g_scroll++;
+                g_scroll_off = 0;
+                int selrow = g_sel / GCOLS;
+                if (selrow < g_scroll)              g_sel = g_scroll * GCOLS + (g_sel % GCOLS);
+                else if (selrow >= g_scroll + GROWS) g_sel = (g_scroll + GROWS - 1) * GCOLS + (g_sel % GCOLS);
+            } else {
+                if (g_scroll_off > FILA / 2) g_scroll++;
+                g_scroll_off = 0;
+                int fv = filas_visibles();
+                if (g_sel < g_scroll)            g_sel = g_scroll;
+                else if (g_sel >= g_scroll + fv) g_sel = g_scroll + fv - 1;
+            }
+            if (total) { if (g_sel < 0) g_sel = 0; if (g_sel >= total) g_sel = total - 1; }
+        }
 
         if (g_pant == P_CHANGELOG) {    // desplazar las notas
             int lh = 26, base = Y_LISTA + 34, vis = (Y_FOOT - 8 - base) / lh;
@@ -2088,7 +2117,7 @@ int main(int argc, char** argv) {
                              frenado = (g_touch_scroll && std::abs(g_fling) >= 1.0);   // tocar durante inercia = frenar
                              g_fling = 0; }
             else {
-                if (!drag && abs(cy - ty0) > 6) drag = true;
+                if (!drag && abs(cy - ty0) > 4) drag = true;   // arranca a seguir el dedo casi al instante
                 if (drag) {
                     g_touch_scroll = true; g_rest = false;
                     g_fling_pant = g_pant;                       // la inercia pertenece a esta pantalla
@@ -2131,9 +2160,9 @@ int main(int argc, char** argv) {
                     g_posf  += g_fling * fr;
                     if (std::abs(g_posf - edge) < 0.5 && std::abs(g_fling) < 0.6) { g_posf = edge; g_fling = 0; }
                     derivar(); g_dirty = true;
-                } else if (std::abs(g_fling) >= 0.10) {          // glide libre con friccion tipo iOS
+                } else if (std::abs(g_fling) >= 0.05) {          // glide libre con friccion tipo iOS
                     g_posf  += g_fling * fr;
-                    g_fling *= pow(0.962, fr);                   // friccion suave -> glide largo y parejo
+                    g_fling *= pow(0.970, fr);                   // friccion mas suave -> glide mas largo y sedoso
                     if (g_posf < LO - 100) g_posf = LO - 100;    // tope del sobre-scroll al lanzar fuerte
                     if (g_posf > HI + 100) g_posf = HI + 100;
                     derivar(); g_dirty = true;
@@ -2165,7 +2194,7 @@ int main(int argc, char** argv) {
             }
             sel_ant = g_sel; pant_ant = g_pant;
         }
-        if (SDL_GetTicks() - g_trans_t < 180 || SDL_GetTicks() - g_sel_t < 150) g_dirty = true;  // redibuja durante fundido / animacion de seleccion
+        if (SDL_GetTicks() - g_trans_t < 180 || SDL_GetTicks() - g_sel_t < 200) g_dirty = true;  // redibuja durante fundido / animacion de seleccion
         asegurar_visible(total);   // total ya corresponde a la pantalla actual (se recalcula al cambiar de pantalla)
         bool animando = (g_pant == P_PERSONAJES && g_anim_fr.size() >= 2);
         if (g_dirty) { render(); g_dirty = false; }

@@ -3,13 +3,17 @@
 Gestor de mods de Super Smash Bros. Ultimate (ARCropolis), para Switch (`.nro`) y PC (`.exe`).
 Formato: versión más reciente arriba. Nunca borra nada (lo que sobra va a `_REVISAR_Y_BORRAR`).
 
+## v2.4.4
+**Switch**
+- **Flechas vs touch arreglado**: al pasar de arrastrar con el dedo a navegar con el control, la flecha movía toda la lista en vez de la selección. Ahora al tocar una flecha la vista se congela en su sitio y la selección se pone en lo visible; la lista solo avanza cuando llegas al extremo de arriba o abajo.
+- **Touch aún más fluido**: glide más largo y sedoso, arranque más inmediato al seguir el dedo y cola de inercia más suave.
+- **Animación de selección en todas las pestañas**: en Personajes, un selector dorado "aterriza" sobre el personaje; en GameBanana, el mismo marcador animado de las listas.
+- Quitado el halo rojo superior en la pantalla de inicio (chocaba con el logo).
+
 ## v2.4.3
 **Switch**
-- **Arreglado DE VERDAD el salto de slot**: al salir con B de un slot volvía al C00 (o unos slots arriba). La causa real: al cambiar de pantalla se recortaba la selección con el total viejo (el de la lista de skins, más corta). Ahora el total se recalcula al cambiar de pantalla, así que vuelves exactamente al slot donde estabas.
-- **Pantalla de inicio "toca para empezar"** con logo y entrada por A o toque.
-- **Touch por tiempo real**: la física ya no depende de los fps (fluidez pareja aunque baje a 30/45) y el glide es más largo y suave.
-- **Animación de selección**: el marcador dorado crece suave al moverte por las listas.
-- **Arreglado el número de versión**: el rótulo dentro de la app estaba fijo en "2.4.1", así que aunque instalaras builds nuevas seguía mostrando 2.4.1 y el chequeo de updates quedaba en bucle. Ahora el número sale automático del build y siempre coincide.
+- **Arreglado DE VERDAD el salto de slot**: al salir con B de un slot volvía al C00. Ahora el total se recalcula al cambiar de pantalla y vuelves exactamente al slot donde estabas.
+- **Pantalla de inicio "toca para empezar"**, **touch por tiempo real**, **animación del marcador** en las listas y **número de versión** correcto (antes estaba fijo en 2.4.1).
 - **Actualizador arreglado**: ahora actualiza el `.nro` **que realmente lanzaste** (usa la ruta real de arranque, no una fija) y lo reemplaza sobrescribiendo el contenido en el sitio (funciona aunque el loader tenga el archivo en uso). Soluciona el caso "se descarga, reinicio y sigue en la versión anterior".
 - La pantalla de "Listo" ahora muestra la ruta exacta que se actualizó.
 - **Touch estilo iOS**: scroll sub-pixel (no "encaja" a la fuerza), fricción de glide largo, velocidad real al soltar y rebote elástico en los bordes.
