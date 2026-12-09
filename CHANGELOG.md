@@ -3,10 +3,14 @@
 Gestor de mods de Super Smash Bros. Ultimate (ARCropolis), para Switch (`.nro`) y PC (`.exe`).
 Formato: versión más reciente arriba. Nunca borra nada (lo que sobra va a `_REVISAR_Y_BORRAR`).
 
+## v2.4.6
+**Switch**
+- **Touch sin "tirón" al soltar**: el arrastre sigue al dedo 1:1 y fluido, pero al levantar rápido ya casi no sale disparado (antes era muy sensible). Se detiene prácticamente donde lo dejas.
+
 ## v2.4.5
 **Switch**
-- **Grilla de personajes arreglada**: con flechas o stick, la grilla scrolleaba antes de tiempo (bajaban todos los personajes aunque hubiera espacio). Causa: el reencuadre general usaba índice lineal y chocaba con el scroll por filas de la grilla. Ahora la grilla maneja su propio scroll y solo avanza al llegar al borde de arriba/abajo.
-- **Touch aún más fluido**: glide más largo y sedoso (fricción 0.978), el flick responde más directo al tirón y la cola de inercia se apaga más suave.
+- **Grilla de personajes arreglada**: con flechas o stick, la grilla scrolleaba antes de tiempo (bajaban todos los personajes aunque hubiera espacio). Ahora la grilla maneja su propio scroll y solo avanza al llegar al borde de arriba/abajo.
+- **Touch más fluido**: glide más largo y sedoso, el flick responde más directo al tirón.
 
 ## v2.4.4
 **Switch**

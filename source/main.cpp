@@ -2146,8 +2146,12 @@ int main(int argc, char** argv) {
                     }
                     g_scroll_off = 0;
                     g_touch_scroll = false; frenado = false; g_dirty = true;
+                } else {
+                    // fue arrastre: casi sin "tiron". El scroll sigue al dedo 1:1 y al soltar
+                    // se detiene casi donde lo dejaste (solo un hilo de inercia para que no corte seco).
+                    g_fling *= 0.18;
+                    if (std::abs(g_fling) < 0.6) g_fling = 0;   // levantar lento/normal = se queda quieto
                 }
-                // si fue arrastre, la inercia de abajo sigue corriendo
             }
             if (!touching && g_touch_scroll && g_pant != g_fling_pant) {
                 g_touch_scroll = false; g_fling = 0; g_scroll_off = 0;   // no colar inercia a otra pantalla
@@ -2160,9 +2164,9 @@ int main(int argc, char** argv) {
                     g_posf  += g_fling * fr;
                     if (std::abs(g_posf - edge) < 0.5 && std::abs(g_fling) < 0.6) { g_posf = edge; g_fling = 0; }
                     derivar(); g_dirty = true;
-                } else if (std::abs(g_fling) >= 0.03) {          // glide libre con friccion tipo iOS
+                } else if (std::abs(g_fling) >= 0.03) {          // resto de inercia: se asienta rapido (sin tiron largo)
                     g_posf  += g_fling * fr;
-                    g_fling *= pow(0.978, fr);                   // friccion muy suave -> glide largo y sedoso (iPhone)
+                    g_fling *= pow(0.90, fr);                    // friccion fuerte -> se detiene casi donde soltaste
                     if (g_posf < LO - 100) g_posf = LO - 100;    // tope del sobre-scroll al lanzar fuerte
                     if (g_posf > HI + 100) g_posf = HI + 100;
                     derivar(); g_dirty = true;
