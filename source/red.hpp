@@ -206,26 +206,23 @@ enum { UPD_ERROR = 0, UPD_OK = 1, UPD_PENDIENTE = 2 };
 // Reemplaza el .nro en caliente. true si quedo aplicado; si falla, SIEMPRE deja
 // g_red_err con el detalle (nunca en blanco) y conserva el .new para reintentar.
 static bool swap_nro(const string& tmp, const string& destino) {
-    string bak = destino + ".bak";
-    remove(bak.c_str());
-    // 1) aparta el .nro actual como respaldo; si no se puede renombrar, intenta borrarlo
-    bool respaldado = false;
-    if (rename(destino.c_str(), bak.c_str()) == 0) {
-        respaldado = true;
-    } else if (remove(destino.c_str()) != 0 && errno != ENOENT) {
-        g_red_err = string("no pude apartar el .nro actual: ") + strerror(errno)
-                  + " (el loader puede tenerlo en uso)";
-        return false;
+    // Sobrescribe el CONTENIDO del .nro en su sitio. El loader ya leyo el .nro a RAM
+    // al lanzarlo, asi que reescribir el archivo es seguro y funciona aunque el
+    // 'rename' del archivo en uso falle en ciertos loaders (causa de updates que
+    // "se descargan" pero no cambian la version al reiniciar).
+    FILE* in = fopen(tmp.c_str(), "rb");
+    if (!in) { g_red_err = string("no pude abrir la descarga: ") + strerror(errno); return false; }
+    FILE* out = fopen(destino.c_str(), "wb");   // O_TRUNC: sobrescribe lo que haya
+    if (!out) { fclose(in); g_red_err = string("no pude escribir el .nro (") + destino + "): " + strerror(errno); return false; }
+    char buf[65536]; size_t n; bool ok = true;
+    while ((n = fread(buf, 1, sizeof buf, in)) > 0) {
+        if (fwrite(buf, 1, n, out) != n) { ok = false; g_red_err = string("error escribiendo el .nro: ") + strerror(errno); break; }
     }
-    // 2) pone el nuevo en su lugar (libnx no sobrescribe, por eso destino ya no existe)
-    if (rename(tmp.c_str(), destino.c_str()) != 0) {
-        g_red_err = string("no pude poner el .nro nuevo: ") + strerror(errno);
-        if (respaldado && access(destino.c_str(), F_OK) != 0)
-            rename(bak.c_str(), destino.c_str());         // restaura el viejo
-        return false;                                     // deja el .new para aplicarlo al reiniciar
-    }
-    remove(bak.c_str());
-    return true;
+    if (ferror(in) && ok) { ok = false; g_red_err = string("error leyendo la descarga: ") + strerror(errno); }
+    fclose(in);
+    if (fclose(out) != 0 && ok) { ok = false; g_red_err = string("error al cerrar el .nro: ") + strerror(errno); }
+    if (ok) remove(tmp.c_str());                // ya aplicado: limpia el .new
+    return ok;
 }
 
 // Descarga a <destino>.new, valida tamano y lo intenta aplicar en caliente.

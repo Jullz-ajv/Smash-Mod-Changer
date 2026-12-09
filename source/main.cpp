@@ -290,7 +290,7 @@ enum { BTN_GUARDAR = 1, BTN_SMASH, BTN_USER_PREV, BTN_USER_NEXT, BTN_NINTENDO, B
 // --- auto-actualizador ---
 static const char* VER_APP = "2.4.1";
 static const string REPO_API = "https://api.github.com/repos/Jullz-ajv/Ultimate-Mod-Changer/releases/latest";
-static const string RUTA_NRO = string(ROOT) + "switch/UltimateModChanger/UltimateModChanger.nro";
+static string RUTA_NRO = string(ROOT) + "switch/UltimateModChanger/UltimateModChanger.nro";  // ruta por defecto; en main() se reemplaza por la ruta real de lanzamiento (argv)
 static InfoUpd g_upd;            // resultado de la ultima consulta
 static bool g_upd_pend = false;  // hay update bajado para instalar (segundo toque)
 static void render();            // (definida mas abajo)
@@ -1786,8 +1786,8 @@ static void instalar_update_ui() {
     g_upd_pend = false;
     if (res == UPD_OK) {
         g_pant = P_PLUGINS; g_sel = 0; g_scroll = 0;
-        avisar(es ? ("Listo: " + g_upd.tag + ". Cierra y reabre la app.")
-                  : ("Done: " + g_upd.tag + ". Close and reopen the app."));
+        mostrar_aviso_largo("", (es ? ("Listo: " + g_upd.tag + ". Cierra y reabre la app.\n\nActualizado en:\n")
+                                     : ("Done: " + g_upd.tag + ". Close and reopen the app.\n\nUpdated at:\n")) + RUTA_NRO);
     } else if (res == UPD_PENDIENTE) {
         g_pant = P_PLUGINS; g_sel = 0; g_scroll = 0;
         mostrar_aviso_largo("", es
@@ -1798,7 +1798,17 @@ static void instalar_update_ui() {
     }
 }
 
-int main(int, char**) {
+int main(int argc, char** argv) {
+    // Usa la ruta REAL desde la que el loader lanzo este .nro (no una fija), para
+    // actualizar el archivo que el usuario realmente abre, este donde este.
+    if (argc >= 1 && argv && argv[0]) {
+        string a = argv[0];
+        if (a.find(".nro") != string::npos) {
+            if (a.rfind("sdmc:/", 0) != 0 && !a.empty() && a[0] == '/') a = "sdmc:" + a;  // "/switch/.." -> "sdmc:/switch/.."
+            struct stat st;
+            if (stat(a.c_str(), &st) == 0 && (long)st.st_size > 500000) RUTA_NRO = a;
+        }
+    }
     if (aplicar_update_pendiente(RUTA_NRO)) return 0;   // habia update descargada: la aplica y relanza la nueva
     romfsInit();
     SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO);
