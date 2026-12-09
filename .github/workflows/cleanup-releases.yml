@@ -1,0 +1,28 @@
+name: Limpiar releases viejas
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  limpiar:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Borrar releases y tags fuera de la lista a conservar
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          KEEP="v2.0.0 v2.3.0 v2.4.0"
+          for tag in $(gh release list -R "$REPO" --limit 200 --json tagName -q '.[].tagName'); do
+            if echo "$KEEP" | grep -qw "$tag"; then
+              echo "conservar $tag"
+              continue
+            fi
+            if gh release delete "$tag" -R "$REPO" --yes --cleanup-tag; then
+              echo "borrada $tag (release + tag)"
+            else
+              echo "no pude borrar $tag"
+            fi
+          done
+          echo "---- quedan ----"
+          gh release list -R "$REPO" --limit 200
