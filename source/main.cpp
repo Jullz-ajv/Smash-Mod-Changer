@@ -279,7 +279,7 @@ enum { HK_TAB = 1, HK_ROW, HK_BTN };
 enum { BTN_GUARDAR = 1, BTN_SMASH, BTN_USER_PREV, BTN_USER_NEXT, BTN_NINTENDO, BTN_NEXTENDO, BTN_SACAR, BTN_LANG_ES, BTN_LANG_EN, BTN_UPDATE };
 
 // --- auto-actualizador ---
-static const char* VER_APP = "2.3.2";
+static const char* VER_APP = "2.3.3";
 static const string REPO_API = "https://api.github.com/repos/Jullz-ajv/Ultimate-Mod-Changer/releases/latest";
 static const string RUTA_NRO = string(ROOT) + "switch/UltimateModChanger/UltimateModChanger.nro";
 static InfoUpd g_upd;            // resultado de la ultima consulta
@@ -865,11 +865,11 @@ static void pant_personajes() {
         int nth = alto_texto(f_tab, nom);
         texto(f_tab, recorta(f_tab, nom, TILE_W - 24), x + skn + 10, bary + (NAMEBAR - nth) / 2, C_TXT, 0);
         // badge de slots (esquina sup-der)
-        int bw = 56;
+        int bw = 56, bby = y + 8, bbh = 24, bbsk = 6, bbx = x + TILE_W - bw;
         Col bc = ch ? C_ROJO : (act > 0 ? C_VERDE : C_SUAVE);
-        para(x + TILE_W - bw, y + 8, bw, 24, 6, {0, 0, 0, 150});
+        para(bbx, bby, bw, bbh, bbsk, {0, 0, 0, 150});
         char bb[16]; if (ch) snprintf(bb, sizeof bb, "%s", T(S_CLASH)); else snprintf(bb, sizeof bb, "%d/8", act);
-        texto(f_sml, bb, x + TILE_W - bw + 11, y + 10, bc, 0);
+        texto(f_sml, bb, bbx + bbsk / 2 + bw / 2, bby + (bbh - alto_texto(f_sml, bb)) / 2, bc, 1);   // centrado
         if (g_favs.count(pj)) estrella(x + GSK / 2 + 16, y + 20, 11, C_ORO);   // favorito
         // marco
         Col mc = sel ? C_TXT : (ch ? C_SELF : C_BORDE);
@@ -1660,18 +1660,24 @@ int main(int, char**) {
         if (hidGetTouchScreenStates(&ts, 1) && ts.count > 0) {
             int cx = ts.touches[0].x, cy = ts.touches[0].y;
             if (!touching) { touching = true; tx0 = cx; ty0 = cy; drag = false; scroll0 = g_scroll; }
-            else if (abs(cy - ty0) > 12) {
+            else if (drag || abs(cy - ty0) > 10) {
                 drag = true;
                 if (g_pant == P_PERSONAJES) {
                     int maxrow = (total + GCOLS - 1) / GCOLS;
-                    g_scroll = scroll0 + (ty0 - cy) / (TILE_H + GAPY);
+                    g_scroll = scroll0 + (ty0 - cy) / ((TILE_H + GAPY) / 2);   // mas sensible al deslizar
                     if (g_scroll < 0) g_scroll = 0;
                     if (g_scroll > std::max(0, maxrow - GROWS)) g_scroll = std::max(0, maxrow - GROWS);
+                    // la seleccion sigue al viewport; si no, asegurar_visible devuelve el scroll
+                    int top = g_scroll * GCOLS, bot = (g_scroll + GROWS) * GCOLS - 1;
+                    if (g_sel < top) g_sel = std::min(total - 1, top);
+                    if (g_sel > bot) g_sel = std::min(total - 1, bot);
                 } else {
                     int fv = filas_visibles();
                     g_scroll = scroll0 + (ty0 - cy) / FILA;
                     if (g_scroll < 0) g_scroll = 0;
                     if (g_scroll > std::max(0, total - fv)) g_scroll = std::max(0, total - fv);
+                    if (g_sel < g_scroll) g_sel = g_scroll;
+                    if (g_sel >= g_scroll + fv) g_sel = g_scroll + fv - 1;
                 }
                 g_dirty = true;
             }
