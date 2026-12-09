@@ -288,7 +288,7 @@ enum { HK_TAB = 1, HK_ROW, HK_BTN };
 enum { BTN_GUARDAR = 1, BTN_SMASH, BTN_USER_PREV, BTN_USER_NEXT, BTN_NINTENDO, BTN_NEXTENDO, BTN_SACAR, BTN_LANG_ES, BTN_LANG_EN, BTN_UPDATE, BTN_SONIDO };
 
 // --- auto-actualizador ---
-static const char* VER_APP = "2.3.7";
+static const char* VER_APP = "2.3.8";
 static const string REPO_API = "https://api.github.com/repos/Jullz-ajv/Ultimate-Mod-Changer/releases/latest";
 static const string RUTA_NRO = string(ROOT) + "switch/UltimateModChanger/UltimateModChanger.nro";
 static InfoUpd g_upd;            // resultado de la ultima consulta
@@ -357,6 +357,14 @@ static void recalcular_pjs() {
 }
 static std::set<string> g_favs;    // personajes favoritos
 static string g_busca;             // texto de busqueda (en minusculas)
+static int g_orden = 0;            // 0=original, 1=nombre A-Z, 2=nombre Z-A
+static void ordenar_lista(vector<int>& v) {
+    if (!g_orden) return;
+    std::sort(v.begin(), v.end(), [](int a, int b) {
+        int c = minus(mods[a].nombre).compare(minus(mods[b].nombre));
+        return g_orden == 1 ? c < 0 : c > 0;
+    });
+}
 static void recalcular_mods_lista() {
     g_lista_mods.clear();
     for (size_t i = 0; i < mods.size(); i++) {
@@ -364,6 +372,7 @@ static void recalcular_mods_lista() {
         if (!g_busca.empty() && minus(mods[i].nombre).find(g_busca) == string::npos) continue;
         g_lista_mods.push_back((int)i);
     }
+    ordenar_lista(g_lista_mods);
 }
 static vector<int> g_lista_stages, g_lista_hud;
 static void recalcular_stages_lista() {
@@ -374,6 +383,7 @@ static void recalcular_stages_lista() {
         if (!g_busca.empty() && minus(mods[i].nombre).find(g_busca) == string::npos) continue;
         g_lista_stages.push_back((int)i);
     }
+    ordenar_lista(g_lista_stages);
 }
 static void recalcular_hud_lista() {
     g_lista_hud.clear();
@@ -387,6 +397,7 @@ static void recalcular_hud_lista() {
         if (!g_busca.empty() && minus(mods[i].nombre).find(g_busca) == string::npos) continue;
         g_lista_hud.push_back((int)i);
     }
+    ordenar_lista(g_lista_hud);
 }
 
 // ------------------------------------------------------------------ geometria
@@ -1704,11 +1715,17 @@ int main(int, char**) {
             }
             g_dirty = true;
         }
-        if (kd & HidNpadButton_StickL) {   // marcar favorito (en la grilla)
+        if (kd & HidNpadButton_StickL) {   // grilla: favorito  /  listas: cambiar orden
             if (g_pant == P_PERSONAJES && g_sel < (int)g_pjs_f.size()) {
                 string pj = g_pjs_f[g_sel];
                 if (g_favs.count(pj)) g_favs.erase(pj); else g_favs.insert(pj);
                 guardar_favs(); g_sel = 0; g_scroll = 0;
+            } else if (g_pant == P_MODS || g_pant == P_STAGES || g_pant == P_HUD) {
+                g_orden = (g_orden + 1) % 3;
+                const char* es[] = {"Orden: original", "Orden: nombre A-Z", "Orden: nombre Z-A"};
+                const char* en[] = {"Order: original", "Order: name A-Z", "Order: name Z-A"};
+                avisar(g_idioma == L_ES ? es[g_orden] : en[g_orden]);
+                g_sel = 0; g_scroll = 0;
             }
             g_dirty = true;
         }
