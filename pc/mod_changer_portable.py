@@ -127,7 +127,7 @@ C_HEADER = "#9e201b"
 FUENTE = "Segoe UI"
 FUENTE_TITULO = "Bebas Neue"   # se registra en runtime; si falla, cae a Segoe UI
 TAM = 10
-VERSION_APP = "2.3.0"
+VERSION_APP = "2.3.8"
 REPO_API = "https://api.github.com/repos/Jullz-ajv/Ultimate-Mod-Changer/releases/latest"
 
 
@@ -882,6 +882,44 @@ def detectar_wifi(texto):
 
 EXT_COMPRIMIDOS = (".zip", ".rar", ".7z")
 RUTA_PROCESADAS = os.path.join(AQUI, "descargas_procesadas.json")
+
+# ---- GameBanana: descarga de mods por link/ID (Smash Ultimate = game 6498) ----
+GB_UA = {"User-Agent": "UltimateModChanger/1.0"}
+GB_GAME_SSBU = 6498
+def gb_http(url, timeout=25):
+    import urllib.request
+    req = urllib.request.Request(url, headers=GB_UA)
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return r.read()
+def gb_json(url, timeout=25):
+    return json.loads(gb_http(url, timeout).decode("utf-8", "replace"))
+def gb_id_de(texto):
+    texto = (texto or "").strip()
+    m = re.search(r'gamebanana\.com/mods/(\d+)', texto)
+    if m:
+        return int(m.group(1))
+    return int(texto) if texto.isdigit() else None
+def gb_buscar(nombre, maxn=20):
+    import urllib.parse
+    u = ("https://gamebanana.com/apiv11/Util/Search/Results?_sModelName=Mod&_sOrder=best_match&_idGameRow=%d"
+         "&_nPage=1&_nPerpage=%d&_sSearchString=%s" % (GB_GAME_SSBU, maxn, urllib.parse.quote(nombre)))
+    j = gb_json(u)
+    out = []
+    for x in j.get("_aRecords", []):
+        if x.get("_sModelName") == "Mod":
+            out.append({"id": x["_idRow"], "n": x.get("_sName", ""),
+                        "c": (x.get("_aRootCategory") or {}).get("_sName", "")})
+    return out
+def gb_archivos(mid):
+    """Archivos descargables de un mod: [{'nombre','url','bytes'}]."""
+    j = gb_json("https://gamebanana.com/apiv11/Mod/%d/DownloadPage" % int(mid))
+    out = []
+    for f in (j.get("_aFiles") or []):
+        url = f.get("_sDownloadUrl") or ""
+        nom = f.get("_sFile") or ""
+        if url and nom:
+            out.append({"nombre": nom, "url": url, "bytes": f.get("_nFilesize", 0)})
+    return out
 
 
 def descomprimir(archivo, destino):
@@ -2183,6 +2221,12 @@ class Gestor(tk.Tk):
         self.nb.add(tab, text="Copiar del PC")
         top = ttk.Frame(tab, padding=(0, 0, 0, self.px(8)))
         top.pack(fill="x")
+        herr = ttk.Frame(tab, padding=(0, 0, 0, self.px(8)))
+        herr.pack(fill="x")
+        ttk.Button(herr, text="🍌 Bajar mod de GameBanana (link)", command=self.descargar_gamebanana,
+                   style="Oro.TButton").pack(side="left", padx=self.px(4))
+        ttk.Button(herr, text="🧹 Buscar duplicados en la base", command=self.dedupe_base_pc).pack(side="left", padx=self.px(4))
+        ttk.Button(herr, text="📊 Reporte por personaje", command=self.reporte_personajes).pack(side="left", padx=self.px(4))
         ttk.Label(top, text="Carpeta del PC:").pack(side="left")
         self.var_pc = tk.StringVar(value=self.cfg.get("pc_mods", PC_MODS_DEFECTO))
         ttk.Entry(top, textvariable=self.var_pc, width=60).pack(side="left", padx=4)
@@ -4899,6 +4943,190 @@ class Gestor(tk.Tk):
             partes = [L("No hice nada.")]
         messagebox.showinfo(L("Instalar mod"), "\n\n".join(partes) + "\n\n" +
                             L("Quedaron en tu base del PC. Usa 'Copiar del PC' para pasarlos a la SD."))
+
+    # ---------------- Bajar un mod directo de GameBanana (link o ID) y ordenarlo en la base
+    def descargar_gamebanana(self):
+        raiz_pc = self.var_pc.get()
+        if not os.path.isdir(raiz_pc):
+            messagebox.showwarning("Ojo", "No encuentro la carpeta de mods del PC.")
+            return
+        texto = simpledialog.askstring("Bajar de GameBanana",
+            "Pega el link del mod (o su ID o un nombre para buscar):\n"
+            "ej: https://gamebanana.com/mods/123456", parent=self)
+        if not texto:
+            return
+        mid = gb_id_de(texto)
+        if not mid:
+            try:
+                res = gb_buscar(texto)
+            except Exception as e:
+                messagebox.showerror("GameBanana", "No pude conectar: %s" % e)
+                return
+            if not res:
+                messagebox.showinfo("GameBanana", "No encontré nada con ese texto.")
+                return
+            mid = self._elegir_gb(res)
+            if not mid:
+                return
+
+        def tarea():
+            tmp = os.path.join(raiz_pc, "_REVISAR_Y_BORRAR", "_tmp_gb")
+            shutil.rmtree(tmp, ignore_errors=True)
+            os.makedirs(tmp, exist_ok=True)
+            try:
+                archs = gb_archivos(mid)
+            except Exception as e:
+                self.after(0, lambda: messagebox.showerror("GameBanana", "No pude leer los archivos: %s" % e))
+                return
+            comprimidos = [a for a in archs if a["nombre"].lower().endswith(EXT_COMPRIMIDOS)]
+            if not comprimidos:
+                self.after(0, lambda: messagebox.showinfo("GameBanana",
+                    "Ese mod no tiene archivos .zip/.rar/.7z (quizá es un paquete especial)."))
+                return
+            bajados = []
+            for a in comprimidos:
+                dest = os.path.join(tmp, nombre_limpio(a["nombre"]))
+                try:
+                    data = gb_http(a["url"], timeout=120)
+                    with open(dest, "wb") as f:
+                        f.write(data)
+                    bajados.append(dest)
+                except Exception:
+                    pass
+            if not bajados:
+                self.after(0, lambda: messagebox.showerror("GameBanana", "No pude descargar los archivos."))
+                return
+            self.after(0, lambda: self.instalar_desde_zip(bajados))
+
+        threading.Thread(target=tarea, daemon=True).start()
+        messagebox.showinfo("GameBanana", "Descargando y ordenando en tu base...\nTe aviso cuando termine.")
+
+    def _elegir_gb(self, res):
+        """Dialogo modal para elegir un resultado de GameBanana. Devuelve id o None."""
+        win = tk.Toplevel(self)
+        win.title("Elige el mod")
+        win.transient(self)
+        win.grab_set()
+        tk.Label(win, text="Resultados de GameBanana:").pack(anchor="w", padx=8, pady=(8, 2))
+        lb = tk.Listbox(win, width=70, height=12)
+        for r in res:
+            lb.insert("end", "%s   [%s]" % (r["n"], r.get("c", "")))
+        lb.pack(padx=8, pady=4)
+        lb.selection_set(0)
+        elegido = {"id": None}
+        def ok():
+            s = lb.curselection()
+            if s:
+                elegido["id"] = res[s[0]]["id"]
+            win.destroy()
+        ttk.Button(win, text="Elegir", command=ok).pack(pady=6)
+        lb.bind("<Double-Button-1>", lambda e: ok())
+        win.wait_window()
+        return elegido["id"]
+
+    # ---------------- Buscar mods duplicados en toda la base del PC (no borra: mueve a _REVISAR_Y_BORRAR)
+    def dedupe_base_pc(self):
+        raiz_pc = self.var_pc.get()
+        if not os.path.isdir(raiz_pc):
+            messagebox.showwarning("Ojo", "No encuentro la carpeta de mods del PC.")
+            return
+        if not messagebox.askyesno("Buscar duplicados",
+            "Voy a revisar TODA tu base buscando mods repetidos (por contenido).\n"
+            "Los duplicados NO se borran: se mueven a _REVISAR_Y_BORRAR para que tú decidas.\n\n¿Sigo?"):
+            return
+        mods = []
+        for sub in os.listdir(raiz_pc):
+            p = os.path.join(raiz_pc, sub)
+            if not os.path.isdir(p) or sub.startswith("_") or sub in ("ArcExplorer", "Gestor de mods", "__pycache__"):
+                continue
+            for root, dirs, files in os.walk(p):
+                if "config.json" in files or any(d in ("fighter", "ui", "effect", "stage", "sound", "camera") for d in dirs):
+                    mods.append(root)
+                    dirs[:] = []
+        import hashlib as _h
+        def firma(d):
+            fl = []
+            for r, _, fs in os.walk(d):
+                for f in fs:
+                    fp = os.path.join(r, f)
+                    try:
+                        fl.append((os.path.relpath(fp, d).replace("\\", "/").lower(), os.path.getsize(fp)))
+                    except OSError:
+                        pass
+            h = _h.md5()
+            for rel, sz in sorted(fl):
+                h.update(("%s|%d\n" % (rel, sz)).encode("utf-8", "replace"))
+            return h.hexdigest()
+        grupos = {}
+        for d in mods:
+            try:
+                grupos.setdefault(firma(d), []).append(d)
+            except Exception:
+                pass
+        dups = {k: v for k, v in grupos.items() if len(v) > 1}
+        if not dups:
+            messagebox.showinfo("Duplicados", "No encontré mods repetidos en tu base. 👌")
+            return
+        total = sum(len(v) - 1 for v in dups.values())
+        if not messagebox.askyesno("Duplicados",
+            "Encontré %d grupo(s) de duplicados (%d carpetas sobrantes).\n"
+            "Dejo la primera de cada grupo y muevo las demás a _REVISAR_Y_BORRAR. ¿Sigo?" % (len(dups), total)):
+            return
+        revis = os.path.join(raiz_pc, "_REVISAR_Y_BORRAR")
+        movidos = 0
+        for v in dups.values():
+            v.sort(key=lambda d: (len(d), d))
+            for extra in v[1:]:
+                try:
+                    mover_a_revisar(revis, extra, os.path.join("duplicados base", os.path.basename(os.path.dirname(extra))))
+                    movidos += 1
+                except Exception:
+                    pass
+        messagebox.showinfo("Duplicados", "Moví %d carpeta(s) duplicadas a _REVISAR_Y_BORRAR." % movidos)
+        try:
+            self.refrescar_pc()
+        except Exception:
+            pass
+
+    # ---------------- Reporte de skins por personaje
+    def reporte_personajes(self):
+        raiz_pc = self.var_pc.get()
+        if not os.path.isdir(raiz_pc):
+            messagebox.showwarning("Ojo", "No encuentro la carpeta de mods del PC.")
+            return
+        skins = self.carp("skins")
+        conteo = {}
+        if os.path.isdir(skins):
+            for pj in sorted(os.listdir(skins)):
+                pp = os.path.join(skins, pj)
+                if os.path.isdir(pp):
+                    conteo[pj] = sum(1 for x in os.listdir(pp) if os.path.isdir(os.path.join(pp, x)))
+        lineas = ["REPORTE DE SKINS POR PERSONAJE", "=" * 34, ""]
+        if conteo:
+            ancho = max(len(k) for k in conteo)
+            for pj in sorted(conteo, key=lambda k: (-conteo[k], k)):
+                lineas.append("%-*s  %d" % (ancho, pj, conteo[pj]))
+            lineas += ["", "Total personajes con skins: %d" % len(conteo),
+                       "Total skins: %d" % sum(conteo.values())]
+        else:
+            lineas.append("(No encontré la carpeta de skins o está vacía.)")
+        texto = "\n".join(lineas)
+        win = tk.Toplevel(self)
+        win.title("Reporte por personaje")
+        win.transient(self)
+        t = tk.Text(win, width=50, height=28, wrap="none")
+        t.insert("1.0", texto)
+        t.config(state="disabled")
+        t.pack(fill="both", expand=True, padx=8, pady=8)
+        def guardar():
+            ruta = os.path.join(raiz_pc, "reporte_por_personaje.txt")
+            try:
+                with open(ruta, "w", encoding="utf-8") as f:
+                    f.write(texto)
+                messagebox.showinfo("Reporte", "Guardado en:\n%s" % ruta)
+            except Exception as e:
+                messagebox.showerror("Reporte", str(e))
+        ttk.Button(win, text="Guardar .txt en la base", command=guardar).pack(pady=(0, 8))
 
     # ---------------- Organizar Descargas: descomprime, nombra y ordena en la base del PC
     def organizar_descargas(self):
