@@ -288,7 +288,7 @@ enum { HK_TAB = 1, HK_ROW, HK_BTN };
 enum { BTN_GUARDAR = 1, BTN_SMASH, BTN_USER_PREV, BTN_USER_NEXT, BTN_NINTENDO, BTN_NEXTENDO, BTN_SACAR, BTN_LANG_ES, BTN_LANG_EN, BTN_UPDATE, BTN_SONIDO };
 
 // --- auto-actualizador ---
-static const char* VER_APP = "2.3.6";
+static const char* VER_APP = "2.3.7";
 static const string REPO_API = "https://api.github.com/repos/Jullz-ajv/Ultimate-Mod-Changer/releases/latest";
 static const string RUTA_NRO = string(ROOT) + "switch/UltimateModChanger/UltimateModChanger.nro";
 static InfoUpd g_upd;            // resultado de la ultima consulta
@@ -1598,6 +1598,7 @@ int main(int, char**) {
 
     int tx0 = 0, ty0 = 0, cy_prev = 0; long pos0 = 0; bool drag = false, touching = false;
     int sel_ant = g_sel, pant_ant = g_pant;   // para el tick de navegacion
+    bool frenado = false;                      // true si el toque actual sirvio para frenar una inercia
     static int rep = 0;
 
     while (appletMainLoop()) {
@@ -1737,7 +1738,9 @@ int main(int, char**) {
         if (hidGetTouchScreenStates(&ts, 1) && ts.count > 0) {
             int cx = ts.touches[0].x, cy = ts.touches[0].y;
             if (!touching) { touching = true; tx0 = cx; ty0 = cy; cy_prev = cy; drag = false;
-                             pos0 = (long)g_scroll * rowH + g_scroll_off; g_fling = 0; }
+                             pos0 = (long)g_scroll * rowH + g_scroll_off;
+                             frenado = (g_touch_scroll && std::abs(g_fling) >= 1.0);   // tocar durante inercia = frenar
+                             g_fling = 0; }
             else {
                 if (!drag && abs(cy - ty0) > 8) drag = true;
                 if (drag) {
@@ -1748,7 +1751,7 @@ int main(int, char**) {
                     g_scroll = (int)(pos / rowH);
                     g_scroll_off = (int)(pos % rowH);
                     g_fling = 0.55 * g_fling + 0.45 * (double)(cy_prev - cy);   // velocidad suavizada
-                    if (g_fling > 70) g_fling = 70; if (g_fling < -70) g_fling = -70;   // tope
+                    if (g_fling > 50) g_fling = 50; if (g_fling < -50) g_fling = -50;   // tope de velocidad
                     cy_prev = cy;
                     g_dirty = true;
                 }
@@ -1757,22 +1760,25 @@ int main(int, char**) {
             if (touching) {                                  // se acaba de soltar
                 touching = false;
                 if (!drag) {                                 // fue un tap, no un arrastre
-                    int tb = hit_en(tx0, ty0, HK_TAB), bt = hit_en(tx0, ty0, HK_BTN), rw = hit_en(tx0, ty0, HK_ROW);
-                    if (tb >= 0 && g_pant <= P_PLUGINS) entrar_tab(tb);
-                    else if (bt >= 0) accion_boton(bt);
-                    else if (rw >= 0) { g_sel = rw; activar_fila(rw); }
-                    g_touch_scroll = false; g_dirty = true;
+                    if (!frenado) {                          // tap normal: activar (si venia frenando inercia, NO abre nada)
+                        int tb = hit_en(tx0, ty0, HK_TAB), bt = hit_en(tx0, ty0, HK_BTN), rw = hit_en(tx0, ty0, HK_ROW);
+                        if (tb >= 0 && g_pant <= P_PLUGINS) entrar_tab(tb);
+                        else if (bt >= 0) accion_boton(bt);
+                        else if (rw >= 0) { g_sel = rw; activar_fila(rw); }
+                    }
+                    g_scroll_off = 0;                        // alinear al frenar
+                    g_touch_scroll = false; frenado = false; g_dirty = true;
                 }
                 // si fue arrastre, la inercia de abajo sigue corriendo
             }
             if (!touching && g_touch_scroll) {               // inercia tras soltar
-                if (std::abs(g_fling) >= 1.0) {
+                if (std::abs(g_fling) >= 2.0) {
                     long pos = (long)g_scroll * rowH + g_scroll_off + (long)llround(g_fling);
                     if (pos < 0) { pos = 0; g_fling = 0; }
                     if (pos > maxpos) { pos = maxpos; g_fling = 0; }
                     g_scroll = (int)(pos / rowH);
                     g_scroll_off = (int)(pos % rowH);
-                    g_fling *= 0.92;                          // friccion (glide un poco mas largo)
+                    g_fling *= 0.82;                          // friccion mas firme: frena rapido, no hay que esperar
                     g_dirty = true;
                 } else {                                     // se agoto: alinear a fila y devolver control
                     if (g_scroll_off > rowH / 2) g_scroll++;
