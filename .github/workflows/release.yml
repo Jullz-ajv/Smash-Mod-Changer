@@ -27,7 +27,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="${{ steps.v.outputs.tag }}"
-          if [ -f "RELEASE_NOTES_$TAG.md" ]; then
+          # extrae la seccion "## $TAG" del CHANGELOG.md (hasta el siguiente "## ")
+          if [ -f CHANGELOG.md ] && awk -v t="## $TAG" '$0==t{f=1;next} /^## /{f=0} f' CHANGELOG.md | grep -q .; then
+            { echo "## Ultimate Mod Changer $TAG"; echo; awk -v t="## $TAG" '$0==t{f=1;next} /^## /{f=0} f' CHANGELOG.md; } > notas.md
+          elif [ -f "RELEASE_NOTES_$TAG.md" ]; then
             cp "RELEASE_NOTES_$TAG.md" notas.md
           else
             cat > notas.md <<'NOTAS'

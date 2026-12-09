@@ -288,7 +288,7 @@ enum { HK_TAB = 1, HK_ROW, HK_BTN };
 enum { BTN_GUARDAR = 1, BTN_SMASH, BTN_USER_PREV, BTN_USER_NEXT, BTN_NINTENDO, BTN_NEXTENDO, BTN_SACAR, BTN_LANG_ES, BTN_LANG_EN, BTN_UPDATE, BTN_SONIDO, BTN_GB_FOTO };
 
 // --- auto-actualizador ---
-static const char* VER_APP = "2.4.0";
+static const char* VER_APP = "2.4.1";
 static const string REPO_API = "https://api.github.com/repos/Jullz-ajv/Ultimate-Mod-Changer/releases/latest";
 static const string RUTA_NRO = string(ROOT) + "switch/UltimateModChanger/UltimateModChanger.nro";
 static InfoUpd g_upd;            // resultado de la ultima consulta
@@ -315,21 +315,30 @@ static int g_scroll = 0;
 static int g_scroll_off = 0;        // desplazamiento fino (px) dentro de la fila superior: scroll tactil suave
 static bool g_touch_scroll = false; // true mientras se arrastra o hay inercia (desactiva el reencuadre a la seleccion)
 static double g_fling = 0;          // velocidad de inercia (px/frame) tras soltar el dedo
+static Uint32 g_trans_t = 0;        // momento del ultimo cambio de pantalla (para el fundido)
 
 // --- sonido: tick corto al moverse entre opciones (cola de audio SDL, sin libs extra) ---
 static SDL_AudioDeviceID g_audio = 0;
-static void tick(double freq, int ms) {
+// blip con barrido de frecuencia f0->f1, ataque rapido y decaimiento exponencial (suena mas "jugoso")
+static void beep(double f0, double f1, int ms, double vol) {
     if (!g_audio || !g_sonido) return;
-    const int sr = 32000; int n = sr * ms / 1000; if (n > 4096) n = 4096;
-    static Sint16 buf[4096];
+    const int sr = 32000; int n = sr * ms / 1000; if (n > 6400) n = 6400; if (n < 1) return;
+    static Sint16 buf[6400];
+    double ph = 0.0;
     for (int k = 0; k < n; k++) {
-        double env = 1.0 - (double)k / n;                 // decaimiento
-        double w = sin(2.0 * 3.14159265358979 * freq * (double)k / sr);
-        buf[k] = (Sint16)(w * env * env * 2400.0);        // volumen bajo
+        double t = (double)k / n;
+        double env = exp(-4.2 * t) * (t < 0.012 ? t / 0.012 : 1.0);   // ataque corto + cola exp
+        double f = f0 + (f1 - f0) * t;
+        ph += 2.0 * 3.14159265358979 * f / sr;                        // fase acumulada (barrido limpio)
+        double w = 0.72 * sin(ph) + 0.22 * sin(2 * ph) + 0.06 * sin(3 * ph);
+        buf[k] = (Sint16)(w * env * vol * 3000.0);
     }
     SDL_ClearQueuedAudio(g_audio);                        // no acumular en navegacion rapida
     SDL_QueueAudio(g_audio, buf, n * sizeof(Sint16));
 }
+static void tick(double freq, int ms) { beep(freq, freq * 1.02, ms, 0.6); }   // navegar (compat)
+static void son_ok()    { beep(760, 1500, 95, 1.0); }    // seleccionar / confirmar (sube)
+static void son_back()  { beep(1000, 560, 90, 0.85); }   // volver (baja)
 static string g_aviso;
 static Uint32 g_aviso_t = 0;
 static bool g_solo_activos = false;
@@ -367,6 +376,7 @@ static void ordenar_lista(vector<int>& v) {
     });
 }
 static void recalcular_mods_lista() {
+    if (g_touch_scroll && !g_lista_mods.empty()) return;   // no reconstruir en pleno scroll (mantiene 60fps)
     g_lista_mods.clear();
     for (size_t i = 0; i < mods.size(); i++) {
         if (g_solo_activos && !marcados.count((int)i)) continue;
@@ -377,6 +387,7 @@ static void recalcular_mods_lista() {
 }
 static vector<int> g_lista_stages, g_lista_hud;
 static void recalcular_stages_lista() {
+    if (g_touch_scroll && !g_lista_stages.empty()) return;
     g_lista_stages.clear();
     for (size_t i = 0; i < mods.size(); i++) {
         if (mods[i].stages.empty()) continue;
@@ -387,6 +398,7 @@ static void recalcular_stages_lista() {
     ordenar_lista(g_lista_stages);
 }
 static void recalcular_hud_lista() {
+    if (g_touch_scroll && !g_lista_hud.empty()) return;
     g_lista_hud.clear();
     for (size_t i = 0; i < mods.size(); i++) {
         if (!mods[i].hud) continue;
@@ -446,20 +458,53 @@ static long js_int(const string& s, const string& key, size_t from = 0) {
     while (p < s.size() && s[p] >= '0' && s[p] <= '9') { v = v * 10 + (s[p] - '0'); p++; any = true; }
     return any ? v : -1;
 }
+// limpia el nombre de carpeta de la consola para que GameBanana lo encuentre:
+// "Mystic Armor Link C00_C07 - Link" -> "Mystic Armor Link"
+static string gb_limpiar_nombre(const string& n) {
+    string s = n;
+    size_t g = s.rfind(" - ");               // quita el " - <personaje>" del final
+    if (g != string::npos && g > 2) s = s.substr(0, g);
+    string o; bool par = false;
+    size_t i = 0;
+    while (i < s.size()) {
+        char c = s[i];
+        if (c == '[' || c == '(' || c == '{') { par = true; i++; continue; }
+        if (c == ']' || c == ')' || c == '}') { par = false; i++; continue; }
+        if (par) { i++; continue; }
+        // token cNN / cNN_cNN / cNN-cNN -> fuera
+        if ((c == 'c' || c == 'C') && (i == 0 || s[i-1] == ' ' || s[i-1] == '_' || s[i-1] == '-')
+            && i + 2 < s.size() && isdigit((unsigned char)s[i+1]) && isdigit((unsigned char)s[i+2])) {
+            i += 3;
+            while (i < s.size() && (isdigit((unsigned char)s[i]) || s[i]=='_' || s[i]=='-' ||
+                   s[i]=='c' || s[i]=='C')) i++;
+            o += ' ';
+            continue;
+        }
+        o += (c == '_') ? ' ' : c;
+        i++;
+    }
+    // colapsa espacios
+    string r; bool sp = false;
+    for (char c : o) { if (c == ' ') { if (!sp && !r.empty()) r += ' '; sp = true; } else { r += c; sp = false; } }
+    while (!r.empty() && r.back() == ' ') r.pop_back();
+    return r.empty() ? n : r;
+}
 static vector<GBItem> gb_buscar(const string& q) {
     vector<GBItem> out;
     string url = "https://gamebanana.com/apiv11/Util/Search/Results?_sModelName=Mod&_sOrder=best_match"
                  "&_idGameRow=6498&_nPage=1&_nPerpage=20&_sSearchString=" + url_encode(q);
     string body;
-    if (!http_get(url, body)) return out;
+    if (!http_get(url, body)) return out;   // g_red_err trae el detalle si fallo
     size_t p = body.find("\"_aRecords\"");
     if (p == string::npos) p = 0;
     while (out.size() < 20) {
         size_t idp = body.find("\"_idRow\"", p);
         if (idp == string::npos) break;
-        long id = js_int(body, "_idRow", idp);
-        string nm = js_str(body, "_sName", idp);
-        string model = js_str(body, "_sModelName", idp);
+        size_t nxt = body.find("\"_idRow\"", idp + 8);
+        string seg = body.substr(idp, (nxt == string::npos ? body.size() : nxt) - idp);  // un registro
+        long id = js_int(seg, "_idRow");
+        string model = js_str(seg, "_sModelName");
+        string nm = js_str(seg, "_sName");
         if (id > 0 && model == "Mod" && !nm.empty()) out.push_back({id, nm});
         p = idp + 8;
     }
@@ -496,15 +541,16 @@ static void abrir_gb(int mod_idx) {
     // teclado editable pre-rellenado con el nombre del mod (los nombres de la consola
     // suelen venir "sucios"; asi puedes ajustar la busqueda antes de buscar)
     string q = pedir_texto(g_idioma == L_ES ? "Buscar foto en GameBanana (puedes editarlo)"
-                                            : "Search image on GameBanana (editable)", mods[mod_idx].nombre);
-    if (q.empty()) q = mods[mod_idx].nombre;
+                                            : "Search image on GameBanana (editable)", gb_limpiar_nombre(mods[mod_idx].nombre));
+    if (q.empty()) q = gb_limpiar_nombre(mods[mod_idx].nombre);
     g_gb_estado = (g_idioma == L_ES ? "Buscando en GameBanana..." : "Searching GameBanana...");
-    g_gb.clear();
+    g_gb.clear(); g_red_err.clear();
     render();   // muestra "Buscando..." antes de la llamada bloqueante
     g_gb = gb_buscar(q);
-    g_gb_estado = g_gb.empty()
-        ? (g_idioma == L_ES ? "Sin resultados. R3 para buscar otro nombre." : "No results. R3 to search another name.")
-        : "";
+    if (!g_gb.empty()) g_gb_estado = "";
+    else if (!g_red_err.empty()) g_gb_estado = (g_idioma == L_ES ? "Error de red: " : "Network error: ") + g_red_err;
+    else g_gb_estado = (g_idioma == L_ES ? "Sin resultados para \"" + q + "\". R3 para editar el nombre."
+                                         : "No results for \"" + q + "\". R3 to edit the name.");
 }
 static void gb_usar(int k) {
     if (k < 0 || k >= (int)g_gb.size() || g_gb_mod < 0) return;
@@ -1685,6 +1731,14 @@ static void render() {
         case P_GB: pant_gb(); break;
     }
     dibujar_progreso();   // overlay de descarga/instalacion (si esta activo)
+    Uint32 dt = SDL_GetTicks() - g_trans_t;   // fundido rapido al cambiar de pantalla
+    if (dt < 180) {
+        int a = (int)(150 * (1.0 - dt / 180.0));
+        SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
+        SDL_SetRenderDrawColor(ren, 0, 0, 0, a);
+        SDL_Rect full{0, 0, W, H};
+        SDL_RenderFillRect(ren, &full);
+    }
     SDL_RenderPresent(ren);
 }
 
@@ -1838,12 +1892,14 @@ int main(int, char**) {
         if (kd & HidNpadButton_ZL) { if (g_pant <= P_PLUGINS && g_tab > 0) entrar_tab(g_tab - 1); g_dirty = true; }
         if (kd & HidNpadButton_ZR) { if (g_pant <= P_PLUGINS && g_tab < NTABS - 1) entrar_tab(g_tab + 1); g_dirty = true; }
         if (kd & HidNpadButton_A) {
+            son_ok();
             if (g_pant == P_CHANGELOG) { if (!g_cl_solo_leer) instalar_update_ui(); }
             else if (g_pant == P_GB) { gb_usar(g_sel); }
             else if (total) activar_fila(g_sel);
             g_dirty = true;
         }
         if (kd & HidNpadButton_B) {
+            son_back();
             if (g_pant == P_CHANGELOG) { g_pant = P_PLUGINS; g_upd_pend = false; g_cl_solo_leer = false; g_sel = 0; g_scroll = 0; }
             else if (g_pant == P_GB) { g_pant = P_MODS; g_sel = 0; g_scroll = 0; }
             else if (!g_busca.empty() && (g_pant == P_PERSONAJES || g_pant == P_MODS || g_pant == P_STAGES || g_pant == P_HUD)) { g_busca.clear(); g_sel = 0; g_scroll = 0; }
@@ -1922,12 +1978,14 @@ int main(int, char**) {
                 flujo_update();   // buscar / instalar actualizacion
             } else if (g_pant == P_GB) {
                 string q = pedir_texto(g_idioma == L_ES ? "Buscar en GameBanana" : "Search GameBanana",
-                                       g_gb_mod >= 0 ? mods[g_gb_mod].nombre : string());
+                                       g_gb_mod >= 0 ? gb_limpiar_nombre(mods[g_gb_mod].nombre) : string());
                 if (!q.empty()) {
                     g_gb_estado = (g_idioma == L_ES ? "Buscando en GameBanana..." : "Searching GameBanana...");
-                    g_gb.clear(); g_sel = 0; g_scroll = 0; render();
+                    g_gb.clear(); g_red_err.clear(); g_sel = 0; g_scroll = 0; render();
                     g_gb = gb_buscar(q);
-                    g_gb_estado = g_gb.empty() ? (g_idioma == L_ES ? "Sin resultados." : "No results.") : "";
+                    if (!g_gb.empty()) g_gb_estado = "";
+                    else if (!g_red_err.empty()) g_gb_estado = (g_idioma == L_ES ? "Error de red: " : "Network error: ") + g_red_err;
+                    else g_gb_estado = (g_idioma == L_ES ? "Sin resultados para \"" + q + "\"." : "No results for \"" + q + "\".");
                 }
             }
             g_dirty = true;
@@ -1962,7 +2020,7 @@ int main(int, char**) {
                     g_scroll = (int)(pos / rowH);
                     g_scroll_off = (int)(pos % rowH);
                     g_fling = 0.55 * g_fling + 0.45 * (double)(cy_prev - cy);   // velocidad suavizada
-                    if (g_fling > 50) g_fling = 50; if (g_fling < -50) g_fling = -50;   // tope de velocidad
+                    if (g_fling > 60) g_fling = 60; if (g_fling < -60) g_fling = -60;   // tope de velocidad
                     cy_prev = cy;
                     g_dirty = true;
                 }
@@ -1989,7 +2047,7 @@ int main(int, char**) {
                     if (pos > maxpos) { pos = maxpos; g_fling = 0; }
                     g_scroll = (int)(pos / rowH);
                     g_scroll_off = (int)(pos % rowH);
-                    g_fling *= 0.82;                          // friccion mas firme: frena rapido, no hay que esperar
+                    g_fling *= 0.88;                          // friccion: glide suave pero sin eternizarse
                     g_dirty = true;
                 } else {                                     // se agoto: alinear a fila y devolver control
                     if (g_scroll_off > rowH / 2) g_scroll++;
@@ -2011,8 +2069,10 @@ int main(int, char**) {
 
         if (g_sel != sel_ant || g_pant != pant_ant) {        // tick al cambiar de opcion/pantalla
             tick(g_pant != pant_ant ? 1150 : 1500, 12);
+            if (g_pant != pant_ant) g_trans_t = SDL_GetTicks();   // dispara el fundido de transicion
             sel_ant = g_sel; pant_ant = g_pant;
         }
+        if (SDL_GetTicks() - g_trans_t < 180) g_dirty = true;     // sigue redibujando durante el fundido
         asegurar_visible(total);   // 'total' ya se calculo arriba; evita recalcular la lista cada frame
         bool animando = (g_pant == P_PERSONAJES && g_anim_fr.size() >= 2);
         if (g_dirty) { render(); g_dirty = false; }

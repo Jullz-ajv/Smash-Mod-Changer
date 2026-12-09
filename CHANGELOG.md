@@ -1,0 +1,60 @@
+# Changelog — Ultimate Mod Changer
+
+Gestor de mods de Super Smash Bros. Ultimate (ARCropolis), para Switch (`.nro`) y PC (`.exe`).
+Formato: versión más reciente arriba. Nunca borra nada (lo que sobra va a `_REVISAR_Y_BORRAR`).
+
+## v2.4.1
+**Switch**
+- **Fotos de GameBanana** más certeras: limpia el nombre de la carpeta (quita `C00_C07`, `- Personaje`, corchetes) antes de buscar, parseo de resultados más robusto y **diagnóstico en pantalla** si falla la red.
+- **Sonido** rediseñado (ataque + cola exponencial + armónicos) con tonos distintos para navegar, **seleccionar** (sube) y **volver** (baja).
+- **Touch más fluido**: la lista ya no se reconstruye en cada frame durante el scroll (mantiene 60fps) e inercia más suave.
+- **Fundido** rápido al cambiar de pantalla/pestaña.
+
+## v2.4.0
+**Switch**
+- **Fotos desde GameBanana**: botón **FOTO GB** en Todos / Stages / HUD; búsqueda **editable**, eliges el resultado, baja la imagen como `preview.jpg` y muestra autor + descripción. (webp habilitado.)
+- **Ordenar listas** (L3: original / A-Z / Z-A) y **buscador** por nombre (R3).
+- Scroll táctil 1:1 con **inercia** (tocar la pantalla la frena), varios arreglos de "solo bajaba / no subía".
+- **Auto-actualizador arreglado** (swap robusto del `.nro`, se aplica solo al reabrir si el loader lo tiene tomado).
+- **Sonido de navegación** con toggle (bocina del header).
+- **"Dejar en 1 solo slot"** afinado: la copia filtra retratos de otros slots y limpia `config.json`.
+- HUD: contadores y textos centrados, header con ES/EN y Perfil reordenados, footer retocado.
+
+**PC**
+- **Bajar un mod de GameBanana por link/ID** y ordenarlo solo en tu base.
+- **Dedupe** de toda la base (mueve duplicados a `_REVISAR_Y_BORRAR`).
+- **Reporte por personaje**.
+- Arreglo de layout en "Copiar del PC" (botones Expulsar SD / Traer de la SD y controles de abajo ya no se cortan).
+- Metadatos de versión/autor en el `.exe`.
+
+## v2.3.0
+Pulido grande de interfaz y arreglos.
+
+**Switch**
+- Header rediseñado (botón Actualizar, pills ES/EN, Perfil al lado).
+- **Ice Climbers** como 1 solo personaje; **Pyra/Mythra** solo la entrada combinada.
+- Texto de los listados centrado, subrayado dorado del tab alineado, barra de nombre simétrica, botones del footer ajustados.
+- Toque para abrir personaje y deslizar para scroll.
+
+**PC**
+- Arrastrar / instalar mods ahora los **ordena en tu base** (skins por personaje, effects, stages, HUD, movesets).
+
+Incluye v2.2.x: auto-actualizador con barra de progreso y diagnóstico, fondo de Smash, idioma ES/EN, instalar desde .zip, exportar/importar perfiles.
+
+## v2.0.0
+Rework grande de la versión de Switch con interfaz estilo Smash.
+
+**Switch**
+- Grilla de personajes estilo "character select" (badge de slots, marca de CHOQUE).
+- Retratos por personaje (PNG/JPG/GIF animado), casillas C00–C07 con chip de color y vista previa, fila de Efectos.
+- Random loadout (Y), filtro (X), "dejar 1 solo slot".
+- Ícono nuevo del homebrew y cabecera con logo.
+
+**PC**
+- Perfiles configurables por usuario (online oficial / Nextendo), "dejar 1 solo slot", ícono del `.exe` corregido.
+
+**General**
+- Sin nombres de perfil fijos (privacidad). README como guía completa.
+
+---
+Hecho por un fan, sin relación con Nintendo. Usar mods/plugins en el online oficial puede llevar a baneo: úsalo bajo tu propia responsabilidad.
