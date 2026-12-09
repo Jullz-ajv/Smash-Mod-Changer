@@ -127,7 +127,7 @@ C_HEADER = "#9e201b"
 FUENTE = "Segoe UI"
 FUENTE_TITULO = "Bebas Neue"   # se registra en runtime; si falla, cae a Segoe UI
 TAM = 10
-VERSION_APP = "2.3.9"
+VERSION_APP = "2.3.10"
 REPO_API = "https://api.github.com/repos/Jullz-ajv/Ultimate-Mod-Changer/releases/latest"
 
 
@@ -1684,16 +1684,16 @@ class Gestor(tk.Tk):
         self.cb_sd.pack(side="left", padx=4)
         self.cb_sd.bind("<<ComboboxSelected>>", lambda e: self.elegir_sd(self.cb_sd.get()))
         ttk.Button(arriba, text="Buscar SD", command=self.cargar_sd).pack(side="left", padx=self.px(6))
-        ttk.Button(arriba, text="⚙ Configuracion", command=self.abrir_config).pack(side="left", padx=self.px(2))
-        ttk.Button(arriba, text="⟳ Buscar actualización", command=lambda: self.buscar_actualizacion(False)).pack(side="right", padx=self.px(2))
+        ttk.Button(arriba, text="⚙ Config", command=self.abrir_config).pack(side="left", padx=self.px(2))
+        ttk.Button(arriba, text="⟳ Actualizar", command=lambda: self.buscar_actualizacion(False)).pack(side="right", padx=self.px(2))
         ttk.Button(arriba, text=("EN" if IDIOMA == "es" else "ES"), width=4,
                    command=self._cambiar_idioma).pack(side="right", padx=self.px(2))
-        ttk.Label(arriba, text="Perfil de la Switch:").pack(side="left", padx=(16, 0))
-        self.cb_perfil = ttk.Combobox(arriba, width=30, state="readonly")
+        ttk.Label(arriba, text="Switch:").pack(side="left", padx=(16, 0))
+        self.cb_perfil = ttk.Combobox(arriba, width=18, state="readonly")
         self.cb_perfil.pack(side="left", padx=4)
         self.cb_perfil.bind("<<ComboboxSelected>>", lambda e: self.elegir_perfil(self.cb_perfil.current()))
-        ttk.Label(arriba, text="Perfil de mods:").pack(side="left", padx=(16, 0))
-        self.cb_ws = ttk.Combobox(arriba, width=20, state="readonly")
+        ttk.Label(arriba, text="Mods:").pack(side="left", padx=(16, 0))
+        self.cb_ws = ttk.Combobox(arriba, width=14, state="readonly")
         self.cb_ws.pack(side="left", padx=4)
         self.cb_ws.bind("<<ComboboxSelected>>", lambda e: self.elegir_ws(self.cb_ws.get()))
         ttk.Button(arriba, text="⏏ Expulsar SD", command=self.expulsar_sd, style="Rojo.TButton").pack(side="right", padx=self.px(4))
@@ -2229,7 +2229,7 @@ class Gestor(tk.Tk):
         ttk.Button(herr, text="📊 Reporte por personaje", command=self.reporte_personajes).pack(side="left", padx=self.px(4))
         ttk.Label(top, text="Carpeta del PC:").pack(side="left")
         self.var_pc = tk.StringVar(value=self.cfg.get("pc_mods", PC_MODS_DEFECTO))
-        ttk.Entry(top, textvariable=self.var_pc, width=60).pack(side="left", padx=4)
+        ttk.Entry(top, textvariable=self.var_pc, width=38).pack(side="left", padx=4)
         ttk.Button(top, text="Elegir...", command=self.elegir_carpeta_pc).pack(side="left", padx=self.px(4))
         ttk.Button(top, text="Cargar", command=self.cargar_pc).pack(side="left", padx=self.px(4))
         ttk.Button(top, text="🔄 Traer de la SD lo que falta en el PC", command=self.sd_a_pc,
@@ -2244,7 +2244,6 @@ class Gestor(tk.Tk):
         self.var_filtro_pc.trace_add("write", lambda *a: self.refrescar_pc())
         ttk.Entry(top, textvariable=self.var_filtro_pc, width=20).pack(side="left", padx=4)
         cuerpo = ttk.Frame(tab)
-        cuerpo.pack(fill="both", expand=True)
         self.tree_pc = ttk.Treeview(cuerpo, columns=("mod", "grupo", "sd"), show="headings", selectmode="extended")
         self.tree_pc.heading("mod", text="Mod en el PC")
         self.tree_pc.heading("grupo", text="Carpeta")
@@ -2260,13 +2259,17 @@ class Gestor(tk.Tk):
         self.tree_pc.configure(yscrollcommand=sb.set)
         self.tree_pc.pack(side="left", fill="both", expand=True)
         sb.pack(side="left", fill="y")
+        # Los controles de abajo se reservan con side="bottom" ANTES de expandir la lista,
+        # asi nunca quedan cortados aunque la ventana sea baja.
+        ttk.Label(tab, foreground=C_SUAVE,
+                  text="Selecciona con clic (Ctrl o Shift para varios). Antes de copiar te avisa si choca con lo que tienes activo."
+                  ).pack(side="bottom", fill="x")
         abajo = ttk.Frame(tab, padding=(0, 6))
-        abajo.pack(fill="x")
+        abajo.pack(side="bottom", fill="x")
         self.var_pc_activar = tk.BooleanVar(value=True)
         ttk.Checkbutton(abajo, text="Activarlos en el perfil que estoy editando", variable=self.var_pc_activar).pack(side="left")
-        ttk.Button(abajo, text="Copiar seleccionados a la SD", command=self.copiar_pc).pack(side="right")
-        ttk.Label(tab, foreground=C_SUAVE,
-                  text="Selecciona con clic (Ctrl o Shift para varios). Antes de copiar te avisa si choca con lo que tienes activo.").pack(fill="x")
+        ttk.Button(abajo, text="Copiar seleccionados a la SD", command=self.copiar_pc, style="Oro.TButton").pack(side="right")
+        cuerpo.pack(fill="both", expand=True)   # la lista toma el espacio del medio, al final
         self.pc_lista = []
 
     # ---------------- pestaña Limpieza
