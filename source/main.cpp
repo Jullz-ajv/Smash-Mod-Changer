@@ -2127,8 +2127,8 @@ int main(int argc, char** argv) {
                     else if (objetivo > HI) g_posf = HI + (objetivo - HI) * 0.40;
                     else                    g_posf = objetivo;
                     double d = (double)(cy_prev - cy) / fr;      // px por frame-ideal (normalizado al tiempo real)
-                    g_fling = 0.42 * g_fling + 0.58 * d;         // velocidad (sigue al dedo, responde al tiron)
-                    if (g_fling > 150) g_fling = 150; if (g_fling < -150) g_fling = -150;
+                    g_fling = 0.30 * g_fling + 0.70 * d;         // velocidad: responde directo al tiron (flick mas fiel)
+                    if (g_fling > 190) g_fling = 190; if (g_fling < -190) g_fling = -190;
                     cy_prev = cy;
                     derivar();
                     g_dirty = true;
@@ -2160,9 +2160,9 @@ int main(int argc, char** argv) {
                     g_posf  += g_fling * fr;
                     if (std::abs(g_posf - edge) < 0.5 && std::abs(g_fling) < 0.6) { g_posf = edge; g_fling = 0; }
                     derivar(); g_dirty = true;
-                } else if (std::abs(g_fling) >= 0.05) {          // glide libre con friccion tipo iOS
+                } else if (std::abs(g_fling) >= 0.03) {          // glide libre con friccion tipo iOS
                     g_posf  += g_fling * fr;
-                    g_fling *= pow(0.970, fr);                   // friccion mas suave -> glide mas largo y sedoso
+                    g_fling *= pow(0.978, fr);                   // friccion muy suave -> glide largo y sedoso (iPhone)
                     if (g_posf < LO - 100) g_posf = LO - 100;    // tope del sobre-scroll al lanzar fuerte
                     if (g_posf > HI + 100) g_posf = HI + 100;
                     derivar(); g_dirty = true;
@@ -2195,7 +2195,8 @@ int main(int argc, char** argv) {
             sel_ant = g_sel; pant_ant = g_pant;
         }
         if (SDL_GetTicks() - g_trans_t < 180 || SDL_GetTicks() - g_sel_t < 200) g_dirty = true;  // redibuja durante fundido / animacion de seleccion
-        asegurar_visible(total);   // total ya corresponde a la pantalla actual (se recalcula al cambiar de pantalla)
+        if (g_pant != P_PERSONAJES) asegurar_visible(total);   // la grilla maneja su propio scroll por filas (no mezclar con el indice lineal)
+        else { if (g_sel < 0) g_sel = 0; if (total && g_sel >= total) g_sel = total - 1; }  // solo acota la seleccion
         bool animando = (g_pant == P_PERSONAJES && g_anim_fr.size() >= 2);
         if (g_dirty) { render(); g_dirty = false; }
         else if (animando) { render(); svcSleepThread(70000000ULL); }  // ~14 fps para el gif del seleccionado

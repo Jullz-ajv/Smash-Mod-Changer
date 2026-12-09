@@ -3,9 +3,14 @@
 Gestor de mods de Super Smash Bros. Ultimate (ARCropolis), para Switch (`.nro`) y PC (`.exe`).
 Formato: versión más reciente arriba. Nunca borra nada (lo que sobra va a `_REVISAR_Y_BORRAR`).
 
+## v2.4.5
+**Switch**
+- **Grilla de personajes arreglada**: con flechas o stick, la grilla scrolleaba antes de tiempo (bajaban todos los personajes aunque hubiera espacio). Causa: el reencuadre general usaba índice lineal y chocaba con el scroll por filas de la grilla. Ahora la grilla maneja su propio scroll y solo avanza al llegar al borde de arriba/abajo.
+- **Touch aún más fluido**: glide más largo y sedoso (fricción 0.978), el flick responde más directo al tirón y la cola de inercia se apaga más suave.
+
 ## v2.4.4
 **Switch**
-- **Flechas vs touch arreglado**: al pasar de arrastrar con el dedo a navegar con el control, la flecha movía toda la lista en vez de la selección. Ahora al tocar una flecha la vista se congela en su sitio y la selección se pone en lo visible; la lista solo avanza cuando llegas al extremo de arriba o abajo.
+- **Flechas vs touch**: al pasar de arrastrar con el dedo a navegar con el control, la flecha movía toda la lista en vez de la selección. Ahora al tocar una flecha la vista se congela y la selección se pone en lo visible.
 - **Touch aún más fluido**: glide más largo y sedoso, arranque más inmediato al seguir el dedo y cola de inercia más suave.
 - **Animación de selección en todas las pestañas**: en Personajes, un selector dorado "aterriza" sobre el personaje; en GameBanana, el mismo marcador animado de las listas.
 - Quitado el halo rojo superior en la pantalla de inicio (chocaba con el logo).
