@@ -288,7 +288,10 @@ enum { HK_TAB = 1, HK_ROW, HK_BTN };
 enum { BTN_GUARDAR = 1, BTN_SMASH, BTN_USER_PREV, BTN_USER_NEXT, BTN_NINTENDO, BTN_NEXTENDO, BTN_SACAR, BTN_LANG_ES, BTN_LANG_EN, BTN_UPDATE, BTN_SONIDO, BTN_GB_FOTO };
 
 // --- auto-actualizador ---
-static const char* VER_APP = "2.4.1";
+#ifndef UMC_VER
+#define UMC_VER "dev"
+#endif
+static const char* VER_APP = UMC_VER;   // viene de APP_VERSION en el Makefile (siempre en sync)
 static const string REPO_API = "https://api.github.com/repos/Jullz-ajv/Ultimate-Mod-Changer/releases/latest";
 static string RUTA_NRO = string(ROOT) + "switch/UltimateModChanger/UltimateModChanger.nro";  // ruta por defecto; en main() se reemplaza por la ruta real de lanzamiento (argv)
 static InfoUpd g_upd;            // resultado de la ultima consulta

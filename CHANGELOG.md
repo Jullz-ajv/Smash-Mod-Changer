@@ -3,6 +3,10 @@
 Gestor de mods de Super Smash Bros. Ultimate (ARCropolis), para Switch (`.nro`) y PC (`.exe`).
 Formato: versión más reciente arriba. Nunca borra nada (lo que sobra va a `_REVISAR_Y_BORRAR`).
 
+## v2.4.4
+**Switch**
+- **Arreglado el número de versión**: el rótulo dentro de la app estaba fijo en "2.4.1", así que aunque instalaras builds nuevas seguía mostrando 2.4.1 y el chequeo de updates quedaba en bucle. Ahora el número sale automático del build y siempre coincide. (El código nuevo —touch iOS, updater robusto— ya estaba corriendo; era solo el rótulo.)
+
 ## v2.4.3
 **Switch**
 - **Actualizador arreglado**: ahora actualiza el `.nro` **que realmente lanzaste** (usa la ruta real de arranque, no una fija) y lo reemplaza sobrescribiendo el contenido en el sitio (funciona aunque el loader tenga el archivo en uso). Soluciona el caso "se descarga, reinicio y sigue en la versión anterior".
