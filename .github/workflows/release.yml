@@ -31,7 +31,7 @@ jobs:
             cp "RELEASE_NOTES_$TAG.md" notas.md
           else
             cat > notas.md <<'NOTAS'
-          Smash Mod Changer.
+          Ultimate Mod Changer.
 
           - **Switch:** `UltimateModChanger.nro` -> copialo a `sd:/switch/UltimateModChanger/` y abrelo desde el menu de homebrew.
           - **PC / Windows (portable):** `UltimateModChanger.exe` -> doble clic, no necesita instalar nada.
@@ -41,8 +41,8 @@ jobs:
           fi
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" dist/UltimateModChanger.nro dist/UltimateModChanger.exe --clobber
-            gh release edit "$TAG" --notes-file notas.md --title "Smash Mod Changer $TAG"
+            gh release edit "$TAG" --notes-file notas.md --title "Ultimate Mod Changer $TAG"
           else
             gh release create "$TAG" dist/UltimateModChanger.nro dist/UltimateModChanger.exe \
-              --title "Smash Mod Changer $TAG" --notes-file notas.md
+              --title "Ultimate Mod Changer $TAG" --notes-file notas.md
           fi

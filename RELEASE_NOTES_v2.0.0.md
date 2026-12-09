@@ -1,4 +1,4 @@
-# Smash Mod Changer v2.0.0
+# Ultimate Mod Changer v2.0.0
 
 Rework grande de la versión de Switch con una interfaz estilo Smash, más opciones nuevas en ambas versiones.
 
