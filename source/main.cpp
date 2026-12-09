@@ -279,7 +279,7 @@ enum { HK_TAB = 1, HK_ROW, HK_BTN };
 enum { BTN_GUARDAR = 1, BTN_SMASH, BTN_USER_PREV, BTN_USER_NEXT, BTN_NINTENDO, BTN_NEXTENDO, BTN_SACAR, BTN_LANG_ES, BTN_LANG_EN, BTN_UPDATE };
 
 // --- auto-actualizador ---
-static const char* VER_APP = "2.2.1";
+static const char* VER_APP = "2.3.0";
 static const string REPO_API = "https://api.github.com/repos/Jullz-ajv/Ultimate-Mod-Changer/releases/latest";
 static const string RUTA_NRO = string(ROOT) + "switch/UltimateModChanger/UltimateModChanger.nro";
 static InfoUpd g_upd;            // resultado de la ultima consulta
@@ -365,6 +365,8 @@ static void recalcular_hud_lista() {
 // ------------------------------------------------------------------ geometria
 static const int Y_HEADER = 86, Y_TABS = Y_HEADER + 12;
 static const int Y_LISTA = Y_TABS + 50, FILA = 40;
+// desplazamiento Y para centrar verticalmente el texto de una fila de listado
+static int dy_fila(TTF_Font* f) { return (FILA - alto_texto(f, "Mg")) / 2; }
 static const int Y_FOOT = H - 44;
 static int filas_visibles() { return (Y_FOOT - 8 - Y_LISTA) / FILA; }
 
@@ -441,24 +443,39 @@ static void dibujar_header() {
     int tx = 16 + (g_logo ? lsz + 16 : 0);
     texto(f_big, "ULTIMATE MOD CHANGER", tx, 10, C_TXT, 0);
     int tw = ancho_texto(f_big, "ULTIMATE MOD CHANGER");
-    // "by Jullz  vX.Y.Z  -  actualizar"  (toda la linea es tocable -> buscar/instalar update)
-    string vtxt = Ts(S_BY) + "   v" + VER_APP + "   -   " + (g_idioma == L_ES ? "actualizar" : "update");
-    int vx = tx + tw + 14;
-    texto(f_sml, vtxt, vx, 36, {0xff, 0xd9, 0xc9, 255}, 0);
-    hit(vx, 32, ancho_texto(f_sml, vtxt), 24, HK_BTN, BTN_UPDATE);
-    // pildora de idioma ES / EN
-    int py = 16, ph = 32, px = W - 24, pw = 50;
-    { px -= pw; bool on = g_idioma == L_EN;
-      if (on) para(px, py, pw, ph, 8, C_TXT); else { para(px, py, pw, ph, 8, {0, 0, 0, 90}); para_borde(px, py, pw, ph, 8, {255, 255, 255, 130}); }
-      texto(f_tab, "EN", px + (pw + 8) / 2, py + 4, on ? Col{0x24, 0x08, 0x08, 255} : C_TXT, 1);
-      hit(px, py, pw + 8, ph, HK_BTN, BTN_LANG_EN); px -= 6; }
-    { px -= pw; bool on = g_idioma == L_ES;
-      if (on) para(px, py, pw, ph, 8, C_TXT); else { para(px, py, pw, ph, 8, {0, 0, 0, 90}); para_borde(px, py, pw, ph, 8, {255, 255, 255, 130}); }
-      texto(f_tab, "ES", px + (pw + 8) / 2, py + 4, on ? Col{0x24, 0x08, 0x08, 255} : C_TXT, 1);
-      hit(px, py, pw + 8, ph, HK_BTN, BTN_LANG_ES); }
-    // usuario actual
-    if (!usuarios.empty())
-        texto(f_med, recorta(f_med, Ts(S_PROFILE) + usuarios[u_sel].nombre, 440), W - 24, 56, {0xff, 0xcf, 0xc2, 255}, 2);
+    // "by Jullz  vX.Y.Z"
+    texto(f_sml, Ts(S_BY) + "   v" + VER_APP, tx + tw + 14, 36, {0xff, 0xd9, 0xc9, 255}, 0);
+
+    // --- lado derecho (una sola fila, centrada): [Actualizar]  [ES][EN]  Perfil: Consola X ---
+    int cy0 = Y_HEADER / 2, rx = W - 20;
+    int ph = 38, ppy = cy0 - ph / 2;
+    // Perfil: Consola X (lo mas a la derecha, al lado de ES/EN)
+    if (!usuarios.empty()) {
+        string pf = recorta(f_med, Ts(S_PROFILE) + usuarios[u_sel].nombre, 300);
+        texto(f_med, pf, rx, cy0 - alto_texto(f_med, pf) / 2, {0xff, 0xcf, 0xc2, 255}, 2);
+        rx -= ancho_texto(f_med, pf) + 16;
+    }
+    // pildoras ES / EN (mas grandes)
+    int ppw = 56;
+    for (int k = 1; k >= 0; k--) {                 // EN (derecha), luego ES
+        const char* lbl = k ? "EN" : "ES";
+        bool on = k ? (g_idioma == L_EN) : (g_idioma == L_ES);
+        rx -= ppw;
+        if (on) para(rx, ppy, ppw, ph, 8, C_TXT);
+        else { para(rx, ppy, ppw, ph, 8, {0, 0, 0, 90}); para_borde(rx, ppy, ppw, ph, 8, {255, 255, 255, 130}); }
+        texto(f_tab, lbl, rx + (ppw + 8) / 2, cy0 - alto_texto(f_tab, lbl) / 2, on ? Col{0x24, 0x08, 0x08, 255} : C_TXT, 1);
+        hit(rx, ppy, ppw + 8, ph, HK_BTN, k ? BTN_LANG_EN : BTN_LANG_ES);
+        rx -= 6;
+    }
+    // boton Actualizar
+    rx -= 14;
+    const char* ub = (g_idioma == L_ES) ? "ACTUALIZAR" : "UPDATE";
+    int ubw = ancho_texto(f_tab, ub) + 28;
+    rx -= ubw;
+    para_grad(rx, ppy, ubw, ph, 8, C_ORO, {0xc8, 0x8a, 0x1a, 255});
+    para_borde(rx, ppy, ubw, ph, 8, {0, 0, 0, 120});
+    texto(f_tab, ub, rx + (ubw + 8) / 2, cy0 - alto_texto(f_tab, ub) / 2, {0x24, 0x12, 0x05, 255}, 1);
+    hit(rx, ppy, ubw + 8, ph, HK_BTN, BTN_UPDATE);
 }
 
 static void dibujar_status() {}   // integrado en el header
@@ -474,9 +491,10 @@ static void dibujar_tabs() {
             glow(x, Y_TABS, tw, HT, SK, C_SELF);
             para_grad(x, Y_TABS, tw, HT, SK, C_SELF, C_SEL_B);
             texto(f_tab, lab, x + SK + 14, Y_TABS + 6, C_TXT, 0);
+            // subrayado dorado alineado con el borde inferior del tab (va de x a x+tw, no mas alla)
             SDL_SetRenderDrawColor(ren, C_ORO.r, C_ORO.g, C_ORO.b, 255);
-            SDL_RenderDrawLine(ren, x + 6, Y_TABS + HT - 2, x + tw + SK - 8, Y_TABS + HT - 2);
-            SDL_RenderDrawLine(ren, x + 6, Y_TABS + HT - 1, x + tw + SK - 8, Y_TABS + HT - 1);
+            SDL_RenderDrawLine(ren, x + 8, Y_TABS + HT - 2, x + tw - 6, Y_TABS + HT - 2);
+            SDL_RenderDrawLine(ren, x + 8, Y_TABS + HT - 1, x + tw - 6, Y_TABS + HT - 1);
         } else {
             para(x, Y_TABS, tw, HT, SK, C_PANEL);
             para_borde(x, Y_TABS, tw, HT, SK, C_BORDE);
@@ -565,26 +583,26 @@ static void dibujar_footer(const string& ayuda) {
         int tw = ancho_texto(f_sml, tok), th = alto_texto(f_sml, tok);
         int cy = y + th / 2;
         Col blanco = {0xff, 0xff, 0xff, 255};
-        if (tp == 0) {                                   // boton de cara: circulo
-            int r = th / 2 + 5, cx = x + r;
+        if (tp == 0) {                                   // boton de cara: circulo (ajustado a la letra)
+            int r = tw / 2 + 4, cx = x + r;
             filledCircleRGBA(ren, cx, cy, r, bc.r, bc.g, bc.b, 255);
             aacircleRGBA(ren, cx, cy, r, 0, 0, 0, 255);
             texto(f_sml, tok, cx, cy - th / 2, blanco, 1);
-            x += 2 * r + 7;
+            x += 2 * r + 6;
         } else if (tp == 1) {                            // gatillo/hombro: cuadrado
-            int pw = tw + 14, ph = th + 6, py = y - 3;
+            int pw = tw + 10, ph = th + 2, py = y - 1;
             roundedBoxRGBA(ren, x, py, x + pw, py + ph, 3, bc.r, bc.g, bc.b, 255);
             roundedRectangleRGBA(ren, x, py, x + pw, py + ph, 3, 0, 0, 0, 255);
             texto(f_sml, tok, x + pw / 2, py + (ph - th) / 2, blanco, 1);
             x += pw + 6;
         } else if (tp == 2) {                            // click de stick: circulo con inercia
-            int r = th / 2 + 6, cx = x + r;
-            filledCircleRGBA(ren, cx + 3, cy + 2, r, bc.r, bc.g, bc.b, 90);   // ghost = inercia
+            int r = tw / 2 + 4, cx = x + r;
+            filledCircleRGBA(ren, cx + 2, cy + 2, r, bc.r, bc.g, bc.b, 90);   // ghost = inercia
             filledCircleRGBA(ren, cx, cy, r, bc.r, bc.g, bc.b, 255);
             aacircleRGBA(ren, cx, cy, r, 0, 0, 0, 255);
-            aacircleRGBA(ren, cx, cy, r - 4, 0xff, 0xff, 0xff, 120);          // anillo = pulsar
+            aacircleRGBA(ren, cx, cy, r - 3, 0xff, 0xff, 0xff, 110);          // anillo = pulsar
             texto(f_sml, tok, cx, cy - th / 2, blanco, 1);
-            x += 2 * r + 9;
+            x += 2 * r + 7;
         } else {                                         // texto normal
             texto(f_sml, tok, x, y, C_SUAVE, 0);
             x += tw + 4;
@@ -839,9 +857,13 @@ static void pant_personajes() {
         }
         // barra de nombre (abajo)
         int bary = y + pa_h;
-        if (sel) para_grad(x, bary, TILE_W, NAMEBAR, GSK, C_SELF, C_SEL_B);
-        else para(x, bary, TILE_W, NAMEBAR, GSK, {0x16, 0x0f, 0x13, 235});
-        texto(f_tab, recorta(f_tab, nom, TILE_W - 24), x + GSK / 2 + 10, bary + 2, C_TXT, 0);
+        // barra de nombre: la inclinacion debe seguir la del tile a esa altura (no la total),
+        // si no el paralelogramo se sale del cuadro. skn = GSK * NAMEBAR / TILE_H.
+        int skn = (GSK * NAMEBAR + TILE_H / 2) / TILE_H;
+        if (sel) para_grad(x, bary, TILE_W, NAMEBAR, skn, C_SELF, C_SEL_B);
+        else para(x, bary, TILE_W, NAMEBAR, skn, {0x16, 0x0f, 0x13, 235});
+        int nth = alto_texto(f_tab, nom);
+        texto(f_tab, recorta(f_tab, nom, TILE_W - 24), x + skn + 10, bary + (NAMEBAR - nth) / 2, C_TXT, 0);
         // badge de slots (esquina sup-der)
         int bw = 56;
         Col bc = ch ? C_ROJO : (act > 0 ? C_VERDE : C_SUAVE);
@@ -876,8 +898,8 @@ static void pant_mods() {
         if (on) roundedBoxRGBA(ren, 41, y + 13, 54, y + 26, 3, chk.r, chk.g, chk.b, 255);  // relleno centrado
         Col cn = sel ? C_TXT : (on ? chk : C_SUAVE);
         string nm = mods[mi].nombre + (mods[mi].tiene_plugin ? "  [plugin]" : "");
-        texto(f_med, recorta(f_med, nm, 740), 72, y + 9, cn, 0);
-        texto(f_sml, recorta(f_sml, slots_txt(mods[mi]), 330), W - 60, y + 11, sel ? C_TXT : C_SUAVE, 2);
+        texto(f_med, recorta(f_med, nm, 740), 72, y + dy_fila(f_med), cn, 0);
+        texto(f_sml, recorta(f_sml, slots_txt(mods[mi]), 330), W - 60, y + dy_fila(f_sml), sel ? C_TXT : C_SUAVE, 2);
         hit(18, y, W - 36, FILA - 2, HK_ROW, idx);
     }
     scrollbar((int)g_lista_mods.size());
@@ -917,9 +939,9 @@ static void pant_toggle_lista(const vector<int>& lista, int modo, int footid, in
         }
         rborde(bx, by, bw, bh, 4, sel ? C_ORO : C_BORDE);
         Col cn = sel ? C_TXT : (on ? C_VERDE : C_SUAVE);
-        texto(f_med, recorta(f_med, mods[mi].nombre, 520), 126, y + 9, cn, 0);
+        texto(f_med, recorta(f_med, mods[mi].nombre, 520), 126, y + dy_fila(f_med), cn, 0);
         string sub = (modo == 0) ? stages_txt(mods[mi]) : hud_txt(mods[mi]);
-        texto(f_sml, recorta(f_sml, sub, 330), W - 60, y + 11, sel ? C_TXT : (modo == 0 ? C_CIAN : C_SUAVE), 2);
+        texto(f_sml, recorta(f_sml, sub, 330), W - 60, y + dy_fila(f_sml), sel ? C_TXT : (modo == 0 ? C_CIAN : C_SUAVE), 2);
         hit(18, y, W - 36, FILA - 2, HK_ROW, idx);
     }
     scrollbar((int)lista.size());
@@ -990,7 +1012,7 @@ static void pant_plugins() {
         // estado (activo = verde)
         texto(f_tab, p.activo ? "ON" : "OFF", 48, y + 8, p.activo ? C_VERDE : C_SUAVE, 1);
         Col nc = p.activo ? (sel ? C_TXT : C_TXT) : C_SUAVE;
-        texto(f_med, recorta(f_med, p.nombre, W - 220), 96, y + 9, nc, 0);
+        texto(f_med, recorta(f_med, p.nombre, W - 220), 96, y + dy_fila(f_med), nc, 0);
         bool problema = false;
         for (auto& pr : g_plug) if (pr.archivo == p.nombre) problema = true;
         if (problema) texto(f_sml, g_idioma == L_ES ? "puede botar el juego" : "may crash", W - 56, y + 11, C_ROJO, 2);
@@ -1024,7 +1046,7 @@ static void pant_char() {
         else if (v.size() == 1) texto(f_med, recorta(f_med, mods[v[0]].nombre, barw - 130), 110, y + 9, sel ? C_TXT : C_VERDE, 0);
         else {
             string j; for (int i : v) j += (j.empty() ? "" : " | ") + mods[i].nombre;
-            texto(f_med, Ts(S_CLASH) + ": " + recorta(f_med, j, barw - 200), 110, y + 9, C_ROJO, 0);
+            texto(f_med, Ts(S_CLASH) + ": " + recorta(f_med, j, barw - 200), 110, y + dy_fila(f_med), C_ROJO, 0);
         }
         hit(24, y, barw, 42, HK_ROW, s);
     }
@@ -1043,7 +1065,7 @@ static void pant_char() {
             tot++; if (marcados.count((int)i)) nef++;
         }
         string tt = Ts(S_FXCOUNT) + "  (" + std::to_string(nef) + "/" + std::to_string(tot) + ")";
-        texto(f_med, tt, 124, y + 9, sel ? C_TXT : (nef > 0 ? C_VERDE : C_SUAVE), 0);
+        texto(f_med, tt, 124, y + dy_fila(f_med), sel ? C_TXT : (nef > 0 ? C_VERDE : C_SUAVE), 0);
         hit(24, y, barw, 42, HK_ROW, s);
     }
     auto& vs = occ[{g_pj_actual, g_sel}];
@@ -1078,12 +1100,12 @@ static void pant_efectos() {
         if (sel) { sombra(24, y, barw, FILA - 2, 9); para_grad(24, y, barw, FILA - 2, 9, C_SEL_A, C_SEL_B);
                    para_borde(24, y, barw, FILA - 2, 9, C_ORO); para(16, y, 10, FILA - 2, 6, C_ORO); }
         else para(24, y, barw, FILA - 2, 9, idx % 2 ? C_PAR : C_PANEL);
-        texto(f_med, on ? "[x]" : "[ ]", 40, y + 9, on ? C_VERDE : C_SUAVE, 0);
-        texto(f_med, recorta(f_med, mods[mi].nombre, barw - 320), 90, y + 9, sel ? C_TXT : (on ? C_VERDE : C_TXT), 0);
+        texto(f_med, on ? "[x]" : "[ ]", 40, y + dy_fila(f_med), on ? C_VERDE : C_SUAVE, 0);
+        texto(f_med, recorta(f_med, mods[mi].nombre, barw - 320), 90, y + dy_fila(f_med), sel ? C_TXT : (on ? C_VERDE : C_TXT), 0);
         auto itf = mods[mi].efectos.find(g_pj_actual);
         if (itf != mods[mi].efectos.end()) {
             bool glob = itf->second.count(-1);
-            texto(f_sml, efecto_slots_txt(itf->second), barw - 10, y + 11, glob ? C_SUAVE : C_CIAN, 2);
+            texto(f_sml, efecto_slots_txt(itf->second), barw - 10, y + dy_fila(f_sml), glob ? C_SUAVE : C_CIAN, 2);
         }
         hit(24, y, barw, FILA - 2, HK_ROW, idx);
     }
@@ -1111,7 +1133,7 @@ static void pant_slot() {
         else {
             int mi = g_cands[idx - 1];
             bool on = marcados.count(mi);
-            texto(f_med, on ? "[x]" : "[ ]", 40, y + 9, on ? C_VERDE : C_SUAVE, 0);
+            texto(f_med, on ? "[x]" : "[ ]", 40, y + dy_fila(f_med), on ? C_VERDE : C_SUAVE, 0);
             // miniatura del skin (preview del mod)
             int bx = 92, by = y + 5, bw = 50, bh = FILA - 12;
             box(bx, by, bw, bh, {0x0d, 0x08, 0x0a, 255});
@@ -1123,8 +1145,8 @@ static void pant_slot() {
                 SDL_RenderCopy(ren, pt, nullptr, &d);
             }
             rborde(bx, by, bw, bh, 4, sel ? C_ORO : C_BORDE);
-            texto(f_med, recorta(f_med, mods[mi].nombre, barw - 330), 152, y + 9, sel ? C_TXT : (on ? C_VERDE : C_TXT), 0);
-            texto(f_sml, recorta(f_sml, slots_txt(mods[mi], g_pj_actual), 150), barw - 10, y + 11, C_SUAVE, 2);
+            texto(f_med, recorta(f_med, mods[mi].nombre, barw - 330), 152, y + dy_fila(f_med), sel ? C_TXT : (on ? C_VERDE : C_TXT), 0);
+            texto(f_sml, recorta(f_sml, slots_txt(mods[mi], g_pj_actual), 150), barw - 10, y + dy_fila(f_sml), C_SUAVE, 2);
         }
         hit(24, y, barw, FILA - 2, HK_ROW, idx);
     }

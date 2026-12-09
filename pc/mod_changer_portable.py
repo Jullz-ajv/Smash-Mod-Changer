@@ -127,7 +127,7 @@ C_HEADER = "#9e201b"
 FUENTE = "Segoe UI"
 FUENTE_TITULO = "Bebas Neue"   # se registra en runtime; si falla, cae a Segoe UI
 TAM = 10
-VERSION_APP = "2.2.1"
+VERSION_APP = "2.3.0"
 REPO_API = "https://api.github.com/repos/Jullz-ajv/Ultimate-Mod-Changer/releases/latest"
 
 
@@ -4852,18 +4852,30 @@ class Gestor(tk.Tk):
                         errores.append(os.path.basename(arch) + " (no encontré una carpeta de mod adentro)")
                         continue
                     for cm in carpetas:
-                        base = nombre_limpio(os.path.basename(cm)) or nombre_limpio(os.path.basename(arch))
-                        dst = os.path.join(raiz_pc, base)
+                        # clasificar el mod y mandarlo a la subcarpeta correcta de la base
+                        # (skins por personaje, effects, stages, hud/varios o movesets), igual que Organizar Descargas
+                        inf = analizar_mod(cm)
+                        if inf.get("vacio"):
+                            saltados.append(os.path.basename(cm) + " (vacío)")
+                            continue
+                        base_nom = os.path.basename(cm) if len(carpetas) > 1 else os.path.basename(arch)
+                        nuevo = nombre_ordenado(base_nom, inf)
+                        toca_pj = any(f.startswith("fighter/") for f in inf["files"])
+                        moveset = toca_pj and (bool(inf["auto"][0]) or any(f.endswith((".nro", "motion_list.bin")) for f in inf["files"]))
+                        dest_dir = (os.path.join(self.carp("pendientes"), "Movesets (desde Descargas)") if moveset
+                                    else self._destino_pc(raiz_pc, inf))
+                        os.makedirs(dest_dir, exist_ok=True)
+                        dst = os.path.join(dest_dir, nuevo)
                         if os.path.isdir(dst):
                             if parecido(cm, dst) >= 0.98:
-                                saltados.append(base + " (ya estaba)")
+                                saltados.append(nuevo + " (ya estaba)")
                                 continue
                             k = 2
-                            while os.path.isdir(os.path.join(raiz_pc, f"{base} ({k})")):
+                            while os.path.isdir(os.path.join(dest_dir, f"{nuevo} ({k})")):
                                 k += 1
-                            dst = os.path.join(raiz_pc, f"{base} ({k})")
+                            dst = os.path.join(dest_dir, f"{nuevo} ({k})")
                         shutil.copytree(cm, dst)
-                        instalados.append(os.path.basename(dst))
+                        instalados.append(os.path.relpath(dst, raiz_pc))
                 except Exception as e:
                     errores.append(os.path.basename(arch) + " (" + str(e)[:80] + ")")
             shutil.rmtree(tmp_base, ignore_errors=True)

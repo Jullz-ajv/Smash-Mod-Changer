@@ -152,6 +152,14 @@ static string nombre_stage(const string& id) {
         if (id == NOMBRES_STAGE[i][0]) return NOMBRES_STAGE[i][1];
     return id;
 }
+// Agrupa luchadores que comparten slots en un solo "personaje":
+//   popo / nana  -> ice_climber  (Ice Climbers)
+//   eflame / elight -> element   (Pyra / Mythra, la entrada combinada)
+static string canon_pj(const string& p) {
+    if (p == "popo" || p == "nana") return "ice_climber";
+    if (p == "eflame" || p == "elight") return "element";
+    return p;
+}
 static string corta(const string& s, size_t n) {
     if (s.size() <= n) return s;
     return s.substr(0, n - 1) + "~";
@@ -257,7 +265,7 @@ static void escanear_mod(Mod& m) {
             else global = true;             // ef_*.eff suelto u otra carpeta -> afecta a todos
         }
         if (global || slots.empty()) slots.insert(-1);
-        m.efectos[minus(pj)] = slots;
+        for (int s : slots) m.efectos[canon_pj(minus(pj))].insert(s);
     }
     string f = base + "/fighter";
     if (es_dir(f)) {
@@ -276,7 +284,7 @@ static void escanear_mod(Mod& m) {
                     if (cl.rfind("copy_", 0) == 0) continue;
                     bool slot = (cl.size() == 3 || cl.size() == 4) && cl[0] == 'c' && isdigit((unsigned char)cl[1]) &&
                                 isdigit((unsigned char)cl[2]) && (cl.size() == 3 || isdigit((unsigned char)cl[3]));
-                    if (slot) m.slots.insert({minus(pj), atoi(cl.c_str() + 1)});
+                    if (slot) m.slots.insert({canon_pj(minus(pj)), atoi(cl.c_str() + 1)});
                     else pila.push_back({dir + "/" + c, prof + 1});
                 }
             }
@@ -298,7 +306,7 @@ static void escanear_mod(Mod& m) {
                 string num = l.substr(us + 1, p - us - 1);
                 if (pj.empty() || num.empty() || !isdigit((unsigned char)num[0])) continue;
                 if (nombre_pj(pj) == pj) continue;  // solo luchadores conocidos (evita eflame_first, climber, ...)
-                m.slots.insert({pj, atoi(num.c_str())});
+                m.slots.insert({canon_pj(pj), atoi(num.c_str())});
             }
         }
     }
