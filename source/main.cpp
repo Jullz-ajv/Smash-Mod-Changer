@@ -295,6 +295,7 @@ static InfoUpd g_upd;            // resultado de la ultima consulta
 static bool g_upd_pend = false;  // hay update bajado para instalar (segundo toque)
 static void render();            // (definida mas abajo)
 static void flujo_update();      // (definida mas abajo)
+static string pedir_texto(const char* guia, const string& ini);   // (definida mas abajo)
 static void hit(int x, int y, int w, int h, int kind, int data) { g_hits.push_back({{x, y, w, h}, kind, data}); }
 static int hit_en(int px, int py, int kind) {
     for (int i = (int)g_hits.size() - 1; i >= 0; i--)
