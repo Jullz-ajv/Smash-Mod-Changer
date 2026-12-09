@@ -316,6 +316,7 @@ static int g_scroll_off = 0;        // desplazamiento fino (px) dentro de la fil
 static bool g_touch_scroll = false; // true mientras se arrastra o hay inercia (desactiva el reencuadre a la seleccion)
 static double g_fling = 0;          // velocidad de inercia (px/frame) tras soltar el dedo
 static Uint32 g_trans_t = 0;        // momento del ultimo cambio de pantalla (para el fundido)
+static int g_fling_pant = -1;       // pantalla donde empezo el arrastre/inercia (para no "colarse" a otra)
 
 // --- sonido: tick corto al moverse entre opciones (cola de audio SDL, sin libs extra) ---
 static SDL_AudioDeviceID g_audio = 0;
@@ -2014,6 +2015,7 @@ int main(int, char**) {
                 if (!drag && abs(cy - ty0) > 8) drag = true;
                 if (drag) {
                     g_touch_scroll = true;
+                    g_fling_pant = g_pant;                   // la inercia pertenece a esta pantalla
                     long pos = pos0 + (ty0 - cy);             // 1:1 con el dedo (pixeles)
                     if (pos < 0) pos = 0;
                     if (pos > maxpos) pos = maxpos;
@@ -2040,7 +2042,10 @@ int main(int, char**) {
                 }
                 // si fue arrastre, la inercia de abajo sigue corriendo
             }
-            if (!touching && g_touch_scroll) {               // inercia tras soltar
+            if (!touching && g_touch_scroll && g_pant != g_fling_pant) {
+                // cambiamos de pantalla: la inercia no se cuela (evita que reajuste la seleccion al volver con B)
+                g_touch_scroll = false; g_fling = 0; g_scroll_off = 0;
+            } else if (!touching && g_touch_scroll) {        // inercia tras soltar
                 if (std::abs(g_fling) >= 2.0) {
                     long pos = (long)g_scroll * rowH + g_scroll_off + (long)llround(g_fling);
                     if (pos < 0) { pos = 0; g_fling = 0; }
@@ -2069,7 +2074,10 @@ int main(int, char**) {
 
         if (g_sel != sel_ant || g_pant != pant_ant) {        // tick al cambiar de opcion/pantalla
             tick(g_pant != pant_ant ? 1150 : 1500, 12);
-            if (g_pant != pant_ant) g_trans_t = SDL_GetTicks();   // dispara el fundido de transicion
+            if (g_pant != pant_ant) {                             // dispara el fundido y corta la inercia
+                g_trans_t = SDL_GetTicks();
+                g_touch_scroll = false; g_fling = 0; g_scroll_off = 0;
+            }
             sel_ant = g_sel; pant_ant = g_pant;
         }
         if (SDL_GetTicks() - g_trans_t < 180) g_dirty = true;     // sigue redibujando durante el fundido
