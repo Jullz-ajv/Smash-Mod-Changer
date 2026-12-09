@@ -279,7 +279,7 @@ enum { HK_TAB = 1, HK_ROW, HK_BTN };
 enum { BTN_GUARDAR = 1, BTN_SMASH, BTN_USER_PREV, BTN_USER_NEXT, BTN_NINTENDO, BTN_NEXTENDO, BTN_SACAR, BTN_LANG_ES, BTN_LANG_EN, BTN_UPDATE };
 
 // --- auto-actualizador ---
-static const char* VER_APP = "2.3.0";
+static const char* VER_APP = "2.3.1";
 static const string REPO_API = "https://api.github.com/repos/Jullz-ajv/Ultimate-Mod-Changer/releases/latest";
 static const string RUTA_NRO = string(ROOT) + "switch/UltimateModChanger/UltimateModChanger.nro";
 static InfoUpd g_upd;            // resultado de la ultima consulta
@@ -1461,20 +1461,26 @@ static void instalar_update_ui() {
     g_prog_cb = prog_cb;
     g_dl_activo = true; g_dl_frac = 0; g_dl_ult = -1; g_dl_fase = 0;
     render();   // mostrar la barra antes de bloquear
-    bool ok = instalar_update(g_upd.url, RUTA_NRO);   // cb_xfer -> prog_cb -> render (actualiza la barra)
+    int res = instalar_update(g_upd.url, RUTA_NRO);   // cb_xfer -> prog_cb -> render (actualiza la barra)
     g_dl_fase = 1; g_dl_frac = 1; render();            // fase "instalando"
     g_dl_activo = false; g_prog_cb = nullptr;
     g_upd_pend = false;
-    if (ok) {
+    if (res == UPD_OK) {
         g_pant = P_PLUGINS; g_sel = 0; g_scroll = 0;
         avisar(es ? ("Listo: " + g_upd.tag + ". Cierra y reabre la app.")
                   : ("Done: " + g_upd.tag + ". Close and reopen the app."));
+    } else if (res == UPD_PENDIENTE) {
+        g_pant = P_PLUGINS; g_sel = 0; g_scroll = 0;
+        mostrar_aviso_largo("", es
+            ? ("Descargada: " + g_upd.tag + ".\n\nCierra la app y vuelve a abrirla: se\ntermina de instalar sola al arrancar.")
+            : ("Downloaded: " + g_upd.tag + ".\n\nClose the app and open it again: it\nfinishes installing on the next launch."));
     } else {
         mostrar_aviso_largo("", (es ? "No pude instalar la actualizacion.\n\nDetalle:\n" : "Couldn't install the update.\n\nDetails:\n") + g_red_err);
     }
 }
 
 int main(int, char**) {
+    if (aplicar_update_pendiente(RUTA_NRO)) return 0;   // habia update descargada: la aplica y relanza la nueva
     romfsInit();
     SDL_Init(SDL_INIT_VIDEO);
     TTF_Init();

@@ -6,6 +6,8 @@
 #include <cstdio>
 #include <cstring>
 #include <cctype>
+#include <cerrno>
+#include <unistd.h>
 #include <sys/stat.h>
 #include <switch.h>
 #include <curl/curl.h>
@@ -198,27 +200,64 @@ static InfoUpd buscar_update(const string& api, const string& ver_actual) {
     return r;
 }
 
-// Descarga a <destino>.new, valida tamano y reemplaza dejando <destino>.bak.
-static bool instalar_update(const string& url, const string& destino) {
+// Resultado de instalar_update
+enum { UPD_ERROR = 0, UPD_OK = 1, UPD_PENDIENTE = 2 };
+
+// Reemplaza el .nro en caliente. true si quedo aplicado; si falla, SIEMPRE deja
+// g_red_err con el detalle (nunca en blanco) y conserva el .new para reintentar.
+static bool swap_nro(const string& tmp, const string& destino) {
+    string bak = destino + ".bak";
+    remove(bak.c_str());
+    // 1) aparta el .nro actual como respaldo; si no se puede renombrar, intenta borrarlo
+    bool respaldado = false;
+    if (rename(destino.c_str(), bak.c_str()) == 0) {
+        respaldado = true;
+    } else if (remove(destino.c_str()) != 0 && errno != ENOENT) {
+        g_red_err = string("no pude apartar el .nro actual: ") + strerror(errno)
+                  + " (el loader puede tenerlo en uso)";
+        return false;
+    }
+    // 2) pone el nuevo en su lugar (libnx no sobrescribe, por eso destino ya no existe)
+    if (rename(tmp.c_str(), destino.c_str()) != 0) {
+        g_red_err = string("no pude poner el .nro nuevo: ") + strerror(errno);
+        if (respaldado && access(destino.c_str(), F_OK) != 0)
+            rename(bak.c_str(), destino.c_str());         // restaura el viejo
+        return false;                                     // deja el .new para aplicarlo al reiniciar
+    }
+    remove(bak.c_str());
+    return true;
+}
+
+// Descarga a <destino>.new, valida tamano y lo intenta aplicar en caliente.
+// UPD_OK: aplicado ya. UPD_PENDIENTE: descargado, se aplica al reabrir. UPD_ERROR: fallo (g_red_err).
+static int instalar_update(const string& url, const string& destino) {
     g_red_err.clear();
-    if (url.empty()) { g_red_err = "no tengo la URL del .nro"; return false; }
+    if (url.empty()) { g_red_err = "no tengo la URL del .nro"; return UPD_ERROR; }
     red_init();
     string tmp = destino + ".new";
     remove(tmp.c_str());
-    if (!http_descargar(url, tmp)) { remove(tmp.c_str()); return false; }   // g_red_err tiene el detalle
+    if (!http_descargar(url, tmp)) { remove(tmp.c_str()); return UPD_ERROR; }   // g_red_err tiene el detalle
     struct stat st;
     long tam = (stat(tmp.c_str(), &st) == 0) ? (long)st.st_size : -1;
     if (tam < 500000) {
         g_red_err = "descarga incompleta (" + std::to_string(tam) + " bytes). Puede ser SD llena o corte de red.";
         remove(tmp.c_str());
-        return false;
+        return UPD_ERROR;
     }
-    string bak = destino + ".bak";
-    remove(bak.c_str());
-    rename(destino.c_str(), bak.c_str());                 // respaldo del actual
-    if (rename(tmp.c_str(), destino.c_str()) != 0) {      // intenta reemplazar
-        rename(bak.c_str(), destino.c_str());             // si falla, restaura
-        return false;
-    }
+    if (swap_nro(tmp, destino)) return UPD_OK;   // se pudo reemplazar en caliente
+    g_red_err.clear();                           // no es error: el .new queda listo para el proximo arranque
+    return UPD_PENDIENTE;
+}
+
+// Al arrancar: si quedo una actualizacion descargada (.new), la aplica ahora que el
+// .nro ya esta cargado en RAM (el archivo no esta tomado) y relanza la version nueva.
+// Devuelve true si relanzo (el caller debe salir con return 0).
+static bool aplicar_update_pendiente(const string& destino) {
+    string tmp = destino + ".new";
+    struct stat st;
+    if (stat(tmp.c_str(), &st) != 0) return false;             // no hay nada pendiente
+    if ((long)st.st_size < 500000) { remove(tmp.c_str()); return false; }  // .new corrupto, descartar
+    if (!swap_nro(tmp, destino)) return false;                 // no se pudo; se reintenta el proximo arranque
+    envSetNextLoad(destino.c_str(), destino.c_str());          // relanza el .nro nuevo al salir
     return true;
 }
