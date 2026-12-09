@@ -315,6 +315,8 @@ static int g_scroll = 0;
 static int g_scroll_off = 0;        // desplazamiento fino (px) dentro de la fila superior: scroll tactil suave
 static bool g_touch_scroll = false; // true mientras se arrastra o hay inercia (desactiva el reencuadre a la seleccion)
 static double g_fling = 0;          // velocidad de inercia (px/frame) tras soltar el dedo
+static double g_posf = 0;           // posicion de scroll en pixeles con sub-pixel (estilo iOS)
+static bool   g_rest = false;       // reposo tras scroll tactil: no re-encajar a fila hasta que haya navegacion
 static Uint32 g_trans_t = 0;        // momento del ultimo cambio de pantalla (para el fundido)
 static int g_fling_pant = -1;       // pantalla donde empezo el arrastre/inercia (para no "colarse" a otra)
 
@@ -587,7 +589,7 @@ static void asegurar_visible(int n) {
     if (g_sel < 0) g_sel = 0;
     if (n > 0 && g_sel >= n) g_sel = n - 1;
     if (g_sel < 0) g_sel = 0;
-    if (g_touch_scroll) return;      // durante arrastre tactil el scroll lo maneja el dedo, no la seleccion
+    if (g_touch_scroll || g_rest) return;   // scroll tactil o reposo: la posicion la deja el dedo, no la seleccion
     g_scroll_off = 0;                // navegacion normal: alineado a fila
     int fv = filas_visibles();
     if (g_sel < g_scroll) g_scroll = g_sel;
@@ -1854,6 +1856,7 @@ int main(int, char**) {
         padUpdate(&pad);
         u64 kd = padGetButtonsDown(&pad);
         u64 kh = padGetButtons(&pad);
+        if (kd) g_rest = false;    // cualquier boton fisico retoma el encuadre normal tras un scroll tactil
 
         if (!datos_ok) {
             fondo_pantalla(); dibujar_header();
@@ -2004,70 +2007,86 @@ int main(int, char**) {
                  : (g_pant == P_SLOT || g_pant == P_EFECTOS) ? (filas_visibles() - 1) : filas_visibles();
         int spann = (g_pant == P_PERSONAJES) ? ((total + GCOLS - 1) / GCOLS) : total;
         long maxpos = (long)std::max(0, spann - fvv) * rowH;
+        const double LO = 0, HI = (double)maxpos;
+        // deriva g_scroll + g_scroll_off desde la posicion sub-pixel; el sobre-scroll se pliega en el offset
+        auto derivar = [&]() {
+            double cpos = g_posf < LO ? LO : (g_posf > HI ? HI : g_posf);
+            double over = g_posf - cpos;                         // <0 arriba, >0 abajo (rebote)
+            int sc = (int)(cpos / rowH);
+            g_scroll = sc;
+            g_scroll_off = (int)llround(cpos - (double)sc * rowH + over);
+        };
         HidTouchScreenState ts;
         if (hidGetTouchScreenStates(&ts, 1) && ts.count > 0) {
             int cx = ts.touches[0].x, cy = ts.touches[0].y;
-            if (!touching) { touching = true; tx0 = cx; ty0 = cy; cy_prev = cy; drag = false;
-                             pos0 = (long)g_scroll * rowH + g_scroll_off;
+            if (!touching) { touching = true; tx0 = cx; ty0 = cy; cy_prev = cy; drag = false; g_rest = false;
+                             pos0 = (long)g_scroll * rowH + g_scroll_off;   // base del arrastre (incluye reposo sub-pixel)
+                             g_posf = (double)pos0;
                              frenado = (g_touch_scroll && std::abs(g_fling) >= 1.0);   // tocar durante inercia = frenar
                              g_fling = 0; }
             else {
-                if (!drag && abs(cy - ty0) > 8) drag = true;
+                if (!drag && abs(cy - ty0) > 6) drag = true;
                 if (drag) {
-                    g_touch_scroll = true;
-                    g_fling_pant = g_pant;                   // la inercia pertenece a esta pantalla
-                    long pos = pos0 + (ty0 - cy);             // 1:1 con el dedo (pixeles)
-                    if (pos < 0) pos = 0;
-                    if (pos > maxpos) pos = maxpos;
-                    g_scroll = (int)(pos / rowH);
-                    g_scroll_off = (int)(pos % rowH);
-                    g_fling = 0.55 * g_fling + 0.45 * (double)(cy_prev - cy);   // velocidad suavizada
-                    if (g_fling > 60) g_fling = 60; if (g_fling < -60) g_fling = -60;   // tope de velocidad
+                    g_touch_scroll = true; g_rest = false;
+                    g_fling_pant = g_pant;                       // la inercia pertenece a esta pantalla
+                    double objetivo = (double)pos0 + (double)(ty0 - cy);   // 1:1 con el dedo
+                    // resistencia tipo goma al pasarse de los bordes (se mueve ~40% afuera)
+                    if (objetivo < LO)      g_posf = LO - (LO - objetivo) * 0.40;
+                    else if (objetivo > HI) g_posf = HI + (objetivo - HI) * 0.40;
+                    else                    g_posf = objetivo;
+                    double d = (double)(cy_prev - cy);           // px de este frame
+                    g_fling = 0.42 * g_fling + 0.58 * d;         // velocidad (sigue al dedo, responde al tiron)
+                    if (g_fling > 120) g_fling = 120; if (g_fling < -120) g_fling = -120;
                     cy_prev = cy;
+                    derivar();
                     g_dirty = true;
                 }
             }
         } else {
-            if (touching) {                                  // se acaba de soltar
+            if (touching) {                                      // se acaba de soltar
                 touching = false;
-                if (!drag) {                                 // fue un tap, no un arrastre
-                    if (!frenado) {                          // tap normal: activar (si venia frenando inercia, NO abre nada)
+                if (!drag) {                                     // fue un tap, no un arrastre
+                    if (!frenado) {                              // tap normal (si venia frenando inercia, NO abre nada)
                         int tb = hit_en(tx0, ty0, HK_TAB), bt = hit_en(tx0, ty0, HK_BTN), rw = hit_en(tx0, ty0, HK_ROW);
                         if (tb >= 0 && g_pant <= P_PLUGINS) entrar_tab(tb);
                         else if (bt >= 0) accion_boton(bt);
                         else if (rw >= 0) { g_sel = rw; activar_fila(rw); }
                     }
-                    g_scroll_off = 0;                        // alinear al frenar
+                    g_scroll_off = 0;
                     g_touch_scroll = false; frenado = false; g_dirty = true;
                 }
                 // si fue arrastre, la inercia de abajo sigue corriendo
             }
             if (!touching && g_touch_scroll && g_pant != g_fling_pant) {
-                // cambiamos de pantalla: la inercia no se cuela (evita que reajuste la seleccion al volver con B)
-                g_touch_scroll = false; g_fling = 0; g_scroll_off = 0;
-            } else if (!touching && g_touch_scroll) {        // inercia tras soltar
-                if (std::abs(g_fling) >= 2.0) {
-                    long pos = (long)g_scroll * rowH + g_scroll_off + (long)llround(g_fling);
-                    if (pos < 0) { pos = 0; g_fling = 0; }
-                    if (pos > maxpos) { pos = maxpos; g_fling = 0; }
-                    g_scroll = (int)(pos / rowH);
-                    g_scroll_off = (int)(pos % rowH);
-                    g_fling *= 0.88;                          // friccion: glide suave pero sin eternizarse
-                    g_dirty = true;
-                } else {                                     // se agoto: alinear a fila y devolver control
-                    if (g_scroll_off > rowH / 2) g_scroll++;
-                    g_scroll_off = 0; g_fling = 0;
-                    if (g_scroll > std::max(0, spann - fvv)) g_scroll = std::max(0, spann - fvv);
-                    if (g_scroll < 0) g_scroll = 0;
+                g_touch_scroll = false; g_fling = 0; g_scroll_off = 0;   // no colar inercia a otra pantalla
+            } else if (!touching && g_touch_scroll) {            // inercia + rebote (estilo iOS)
+                bool fuera = (g_posf < LO || g_posf > HI);
+                if (fuera) {                                     // rebote elastico hacia el borde
+                    double edge = (g_posf < LO) ? LO : HI;
+                    g_fling += (edge - g_posf) * 0.17;           // resorte
+                    g_fling *= 0.68;                             // amortiguacion
+                    g_posf  += g_fling;
+                    if (std::abs(g_posf - edge) < 0.5 && std::abs(g_fling) < 0.6) { g_posf = edge; g_fling = 0; }
+                    derivar(); g_dirty = true;
+                } else if (std::abs(g_fling) >= 0.12) {          // glide libre con friccion tipo iOS
+                    g_posf  += g_fling;
+                    g_fling *= 0.955;                            // friccion suave -> glide largo
+                    if (g_posf < LO - 100) g_posf = LO - 100;    // tope del sobre-scroll al lanzar fuerte
+                    if (g_posf > HI + 100) g_posf = HI + 100;
+                    derivar(); g_dirty = true;
+                } else {                                         // se detuvo: reposa sub-pixel (SIN encajar a fila)
+                    g_fling = 0;
+                    if (g_posf < LO) g_posf = LO; if (g_posf > HI) g_posf = HI;
+                    derivar();
                     if (g_pant == P_PERSONAJES) {
                         int top = g_scroll * GCOLS, bot = (g_scroll + GROWS) * GCOLS - 1;
                         if (g_sel < top) g_sel = std::min(total - 1, top);
-                        if (g_sel > bot)  g_sel = std::min(total - 1, bot);
+                        if (g_sel > bot) g_sel = std::min(total - 1, bot);
                     } else {
                         if (g_sel < g_scroll) g_sel = g_scroll;
                         if (g_sel >= g_scroll + fvv) g_sel = g_scroll + fvv - 1;
                     }
-                    g_touch_scroll = false; drag = false; g_dirty = true;
+                    g_touch_scroll = false; g_rest = true; drag = false; g_dirty = true;
                 }
             }
         }
@@ -2076,7 +2095,7 @@ int main(int, char**) {
             tick(g_pant != pant_ant ? 1150 : 1500, 12);
             if (g_pant != pant_ant) {                             // dispara el fundido y corta la inercia
                 g_trans_t = SDL_GetTicks();
-                g_touch_scroll = false; g_fling = 0; g_scroll_off = 0;
+                g_touch_scroll = false; g_rest = false; g_fling = 0; g_scroll_off = 0;
             }
             sel_ant = g_sel; pant_ant = g_pant;
         }

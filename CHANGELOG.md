@@ -3,6 +3,10 @@
 Gestor de mods de Super Smash Bros. Ultimate (ARCropolis), para Switch (`.nro`) y PC (`.exe`).
 Formato: versión más reciente arriba. Nunca borra nada (lo que sobra va a `_REVISAR_Y_BORRAR`).
 
+## v2.4.2
+**Switch**
+- **Touch estilo iOS**: scroll con posición sub-pixel (ya no "encaja" a la fuerza en filas, reposa donde lo sueltas), fricción suave de glide largo, velocidad real al soltar el dedo y **rebote elástico** al llegar al tope arriba/abajo. Adiós a la sensación tosca.
+
 ## v2.4.1
 **Switch**
 - **Fotos de GameBanana** más certeras: limpia el nombre de la carpeta (quita `C00_C07`, `- Personaje`, corchetes) antes de buscar, parseo de resultados más robusto y **diagnóstico en pantalla** si falla la red.
