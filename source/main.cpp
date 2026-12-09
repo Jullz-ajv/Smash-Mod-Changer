@@ -36,6 +36,7 @@ static const Col C_REDGLOW = {0xff, 0x3a, 0x2e, 255};
 // ------------------------------------------------------------------ idioma (ES / EN)
 enum { L_ES = 0, L_EN = 1 };
 static int g_idioma = L_ES;
+static bool g_sonido = true;   // tick de navegacion (se puede apagar; se recuerda)
 enum TxtId {
     S_BY, S_PROFILE, S_TAB1, S_TAB2, S_TAB3, S_TAB4, S_TAB5, S_TAB6, S_SAVE, S_OPEN,
     S_GAMEORIG, S_CLASH, S_PREVIEW, S_NOPREVIEW, S_ORIGSLOT, S_ALLSLOTS, S_ONLY, S_NOEFFECTS,
@@ -107,6 +108,14 @@ static void cargar_idioma() {
 static void guardar_idioma() {
     mkdirs(string(ROOT) + "switch/UltimateModChanger");
     escribir(string(ROOT) + "switch/UltimateModChanger/idioma.txt", g_idioma == L_EN ? "en" : "es");
+}
+static bool leer_sonido() {
+    string s = leer(string(ROOT) + "switch/UltimateModChanger/sonido.txt");
+    return s.find("off") == string::npos;   // por defecto encendido
+}
+static void guardar_sonido() {
+    mkdirs(string(ROOT) + "switch/UltimateModChanger");
+    escribir(string(ROOT) + "switch/UltimateModChanger/sonido.txt", g_sonido ? "on" : "off");
 }
 static void guardar_usuario_sel() {   // recuerda el ultimo usuario usado
     if (u_sel < 0 || u_sel >= (int)usuarios.size()) return;
@@ -276,10 +285,10 @@ static string recorta(TTF_Font* f, const string& s, int maxw) {
 struct Hit { SDL_Rect r; int kind; int data; };
 static std::vector<Hit> g_hits;
 enum { HK_TAB = 1, HK_ROW, HK_BTN };
-enum { BTN_GUARDAR = 1, BTN_SMASH, BTN_USER_PREV, BTN_USER_NEXT, BTN_NINTENDO, BTN_NEXTENDO, BTN_SACAR, BTN_LANG_ES, BTN_LANG_EN, BTN_UPDATE };
+enum { BTN_GUARDAR = 1, BTN_SMASH, BTN_USER_PREV, BTN_USER_NEXT, BTN_NINTENDO, BTN_NEXTENDO, BTN_SACAR, BTN_LANG_ES, BTN_LANG_EN, BTN_UPDATE, BTN_SONIDO };
 
 // --- auto-actualizador ---
-static const char* VER_APP = "2.3.5";
+static const char* VER_APP = "2.3.6";
 static const string REPO_API = "https://api.github.com/repos/Jullz-ajv/Ultimate-Mod-Changer/releases/latest";
 static const string RUTA_NRO = string(ROOT) + "switch/UltimateModChanger/UltimateModChanger.nro";
 static InfoUpd g_upd;            // resultado de la ultima consulta
@@ -305,6 +314,21 @@ static int g_scroll = 0;
 static int g_scroll_off = 0;        // desplazamiento fino (px) dentro de la fila superior: scroll tactil suave
 static bool g_touch_scroll = false; // true mientras se arrastra o hay inercia (desactiva el reencuadre a la seleccion)
 static double g_fling = 0;          // velocidad de inercia (px/frame) tras soltar el dedo
+
+// --- sonido: tick corto al moverse entre opciones (cola de audio SDL, sin libs extra) ---
+static SDL_AudioDeviceID g_audio = 0;
+static void tick(double freq, int ms) {
+    if (!g_audio || !g_sonido) return;
+    const int sr = 32000; int n = sr * ms / 1000; if (n > 4096) n = 4096;
+    static Sint16 buf[4096];
+    for (int k = 0; k < n; k++) {
+        double env = 1.0 - (double)k / n;                 // decaimiento
+        double w = sin(2.0 * 3.14159265358979 * freq * (double)k / sr);
+        buf[k] = (Sint16)(w * env * env * 2400.0);        // volumen bajo
+    }
+    SDL_ClearQueuedAudio(g_audio);                        // no acumular en navegacion rapida
+    SDL_QueueAudio(g_audio, buf, n * sizeof(Sint16));
+}
 static string g_aviso;
 static Uint32 g_aviso_t = 0;
 static bool g_solo_activos = false;
@@ -482,6 +506,17 @@ static void dibujar_header() {
     para_borde(rx, ppy, ubw, ph, 8, {0, 0, 0, 120});
     texto(f_tab, ub, rx + (ubw + 8) / 2, cy0 - alto_texto(f_tab, ub) / 2, {0x24, 0x12, 0x05, 255}, 1);
     hit(rx, ppy, ubw + 8, ph, HK_BTN, BTN_UPDATE);
+    // toggle de sonido (pastilla chica a la izquierda de Actualizar) con icono de bocina
+    rx -= 10; int sw = 46; rx -= sw;
+    para(rx, ppy, sw, ph, 8, g_sonido ? Col{0x2f, 0x6f, 0xd0, 255} : Col{0, 0, 0, 90});
+    if (!g_sonido) para_borde(rx, ppy, sw, ph, 8, {255, 255, 255, 110});
+    int ix = rx + sw / 2 + 2, iy = cy0;
+    boxRGBA(ren, ix - 9, iy - 4, ix - 5, iy + 4, 255, 255, 255, 255);
+    filledTrigonRGBA(ren, ix - 5, iy - 8, ix - 5, iy + 8, ix + 1, iy, 255, 255, 255, 255);
+    if (g_sonido) { arcRGBA(ren, ix + 1, iy, 5, -50, 50, 255, 255, 255, 255); arcRGBA(ren, ix + 1, iy, 9, -50, 50, 255, 255, 255, 230); }
+    else { thickLineRGBA(ren, ix + 4, iy - 5, ix + 12, iy + 5, 2, 0xff, 0x66, 0x66, 255);
+           thickLineRGBA(ren, ix + 4, iy + 5, ix + 12, iy - 5, 2, 0xff, 0x66, 0x66, 255); }
+    hit(rx, ppy, sw + 8, ph, HK_BTN, BTN_SONIDO);
 }
 
 static void dibujar_status() {}   // integrado en el header
@@ -552,7 +587,9 @@ static void scrollbar(int total) {
     int trackx = W - 22, tracky = Y_LISTA, trackh = fv * FILA;
     box(trackx, tracky, 5, trackh, C_PANEL2);
     int th = std::max(24, trackh * fv / total);
-    int ty = tracky + (trackh - th) * g_scroll / std::max(1, total - fv);
+    double pos = (double)g_scroll + (double)g_scroll_off / FILA;   // posicion continua (offset fino incluido)
+    double maxp = std::max(1, total - fv);
+    int ty = tracky + (int)((trackh - th) * std::min(1.0, pos / maxp));
     rbox(trackx, ty, 5, th, 2, C_BORDE);
 }
 
@@ -1120,9 +1157,10 @@ static void pant_efectos() {
     int fv = filas_visibles() - 1, base = Y_LISTA + 36, barw = 946;
     if (total == 0)
         texto(f_med, "No tienes mods de efectos para este personaje.", 40, base + 10, C_SUAVE, 0);
-    for (int i = 0; i < fv && g_scroll + i < total; i++) {
+    SDL_Rect cle{0, base, W, Y_FOOT - 8 - base}; SDL_RenderSetClipRect(ren, &cle);
+    for (int i = 0; i <= fv && g_scroll + i < total; i++) {
         int idx = g_scroll + i; bool sel = idx == g_sel; int mi = ef[idx]; bool on = marcados.count(mi);
-        int y = base + i * FILA;
+        int y = base + i * FILA - g_scroll_off;
         if (sel) { sombra(24, y, barw, FILA - 2, 9); para_grad(24, y, barw, FILA - 2, 9, C_SEL_A, C_SEL_B);
                    para_borde(24, y, barw, FILA - 2, 9, C_ORO); para(16, y, 10, FILA - 2, 6, C_ORO); }
         else para(24, y, barw, FILA - 2, 9, idx % 2 ? C_PAR : C_PANEL);
@@ -1135,6 +1173,7 @@ static void pant_efectos() {
         }
         hit(24, y, barw, FILA - 2, HK_ROW, idx);
     }
+    SDL_RenderSetClipRect(ren, nullptr);
     scrollbar(total);
     dibujar_preview(1000, base, 246, 320, (total > 0 && g_sel < total) ? mods[ef[g_sel]].nombre : string());
     dibujar_footer(Ts(S_FOOT_EFFECTS) + "   " + T(S_CYANCLUE));
@@ -1149,9 +1188,10 @@ static void pant_slot() {
     char t[96]; snprintf(t, sizeof t, "%s  C%02d  -  %s", nombre_pj(g_pj_actual).c_str(), g_slot_actual, T(S_PICKMOD));
     texto(f_med, t, 30, Y_LISTA - 2, C_ORO, 0);
     int fv = filas_visibles() - 1, base = Y_LISTA + 36, barw = 946;
-    for (int i = 0; i < fv && g_scroll + i < total; i++) {
+    SDL_Rect cls{0, base, W, Y_FOOT - 8 - base}; SDL_RenderSetClipRect(ren, &cls);
+    for (int i = 0; i <= fv && g_scroll + i < total; i++) {
         int idx = g_scroll + i; bool sel = idx == g_sel;
-        int y = base + i * FILA;
+        int y = base + i * FILA - g_scroll_off;
         if (sel) { sombra(24, y, barw, FILA - 2, 9); para_grad(24, y, barw, FILA - 2, 9, C_SEL_A, C_SEL_B);
                    para_borde(24, y, barw, FILA - 2, 9, C_ORO); para(16, y, 10, FILA - 2, 6, C_ORO); }
         else para(24, y, barw, FILA - 2, 9, idx % 2 ? C_PAR : C_PANEL);
@@ -1176,6 +1216,7 @@ static void pant_slot() {
         }
         hit(24, y, barw, FILA - 2, HK_ROW, idx);
     }
+    SDL_RenderSetClipRect(ren, nullptr);
     scrollbar(total);
     string mf = (g_sel > 0 && g_sel - 1 < (int)g_cands.size()) ? mods[g_cands[g_sel - 1]].nombre : string();
     dibujar_preview(1000, base, 246, 320, mf);
@@ -1314,6 +1355,7 @@ static void accion_boton(int id) {
     switch (id) {
         case BTN_LANG_ES: g_idioma = L_ES; guardar_idioma(); break;
         case BTN_LANG_EN: g_idioma = L_EN; guardar_idioma(); break;
+        case BTN_SONIDO: g_sonido = !g_sonido; guardar_sonido(); if (g_sonido) tick(1500, 12); break;
         case BTN_UPDATE: flujo_update(); break;
         case BTN_GUARDAR: guardar_ui(); break;
         case BTN_SMASH:
@@ -1508,12 +1550,15 @@ static void instalar_update_ui() {
 int main(int, char**) {
     if (aplicar_update_pendiente(RUTA_NRO)) return 0;   // habia update descargada: la aplica y relanza la nueva
     romfsInit();
-    SDL_Init(SDL_INIT_VIDEO);
+    SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO);
     TTF_Init();
     SDL_Window* win = SDL_CreateWindow("UMC", 0, 0, W, H, 0);
     ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
     SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "1");
     IMG_Init(IMG_INIT_JPG | IMG_INIT_PNG);
+    { SDL_AudioSpec want; SDL_zero(want); want.freq = 32000; want.format = AUDIO_S16SYS; want.channels = 1; want.samples = 512;
+      g_audio = SDL_OpenAudioDevice(nullptr, 0, &want, nullptr, 0); if (g_audio) SDL_PauseAudioDevice(g_audio, 0); }
+    g_sonido = leer_sonido();
     f_big = TTF_OpenFont("romfs:/bebas.ttf", 42);   // Bebas Neue (condensada, estilo Smash)
     f_tab = TTF_OpenFont("romfs:/bebas.ttf", 27);
     f_med = TTF_OpenFont("romfs:/saira.ttf", 24);   // Saira Condensed (cuerpo)
@@ -1552,6 +1597,7 @@ int main(int, char**) {
     }
 
     int tx0 = 0, ty0 = 0, cy_prev = 0; long pos0 = 0; bool drag = false, touching = false;
+    int sel_ant = g_sel, pant_ant = g_pant;   // para el tick de navegacion
     static int rep = 0;
 
     while (appletMainLoop()) {
@@ -1683,7 +1729,8 @@ int main(int, char**) {
 
         // ---- touch con posicion continua + inercia ----
         int rowH = (g_pant == P_PERSONAJES) ? (TILE_H + GAPY) : FILA;
-        int fvv  = (g_pant == P_PERSONAJES) ? GROWS : filas_visibles();
+        int fvv  = (g_pant == P_PERSONAJES) ? GROWS
+                 : (g_pant == P_SLOT || g_pant == P_EFECTOS) ? (filas_visibles() - 1) : filas_visibles();
         int spann = (g_pant == P_PERSONAJES) ? ((total + GCOLS - 1) / GCOLS) : total;
         long maxpos = (long)std::max(0, spann - fvv) * rowH;
         HidTouchScreenState ts;
@@ -1701,6 +1748,7 @@ int main(int, char**) {
                     g_scroll = (int)(pos / rowH);
                     g_scroll_off = (int)(pos % rowH);
                     g_fling = 0.55 * g_fling + 0.45 * (double)(cy_prev - cy);   // velocidad suavizada
+                    if (g_fling > 70) g_fling = 70; if (g_fling < -70) g_fling = -70;   // tope
                     cy_prev = cy;
                     g_dirty = true;
                 }
@@ -1724,7 +1772,7 @@ int main(int, char**) {
                     if (pos > maxpos) { pos = maxpos; g_fling = 0; }
                     g_scroll = (int)(pos / rowH);
                     g_scroll_off = (int)(pos % rowH);
-                    g_fling *= 0.90;                          // friccion
+                    g_fling *= 0.92;                          // friccion (glide un poco mas largo)
                     g_dirty = true;
                 } else {                                     // se agoto: alinear a fila y devolver control
                     if (g_scroll_off > rowH / 2) g_scroll++;
@@ -1744,6 +1792,10 @@ int main(int, char**) {
             }
         }
 
+        if (g_sel != sel_ant || g_pant != pant_ant) {        // tick al cambiar de opcion/pantalla
+            tick(g_pant != pant_ant ? 1150 : 1500, 12);
+            sel_ant = g_sel; pant_ant = g_pant;
+        }
         asegurar_visible(total);   // 'total' ya se calculo arriba; evita recalcular la lista cada frame
         bool animando = (g_pant == P_PERSONAJES && g_anim_fr.size() >= 2);
         if (g_dirty) { render(); g_dirty = false; }

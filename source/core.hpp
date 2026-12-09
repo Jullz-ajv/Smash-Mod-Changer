@@ -405,12 +405,62 @@ static int copiar_un_slot_rec(const string& o, const string& d, const string& re
     return n;
 }
 
+// --- filtro de config.json: deja solo entradas del slot 'keep' (borra claves/valores de otros slots) ---
+struct FiltroConfig {
+    const string& s; size_t i = 0; int keep;
+    FiltroConfig(const string& str, int k) : s(str), keep(k) {}
+    void ws() { while (i < s.size() && (s[i] == ' ' || s[i] == '\t' || s[i] == '\n' || s[i] == '\r')) i++; }
+    string rawstring(string* content = nullptr) {
+        string out; out += s[i]; i++; string c;
+        while (i < s.size()) { char ch = s[i]; out += ch; i++;
+            if (ch == '\\') { if (i < s.size()) { out += s[i]; c += s[i]; i++; } continue; }
+            if (ch == '"') break; c += ch; }
+        if (content) *content = c; return out;
+    }
+    bool otro(const string& t) {
+        bool algun = false, tiene = false;
+        for (size_t k = 0; k < t.size(); k++) { char c = t[k];
+            if ((c == 'c' || c == 'C') && (k == 0 || !isalnum((unsigned char)t[k - 1]))) {
+                size_t j = k + 1; int d = 0, val = 0;
+                while (j < t.size() && isdigit((unsigned char)t[j]) && d < 3) { val = val * 10 + (t[j] - '0'); j++; d++; }
+                if (d >= 2 && (j >= t.size() || !isdigit((unsigned char)t[j]))) { algun = true; if (val == keep) tiene = true; }
+            } }
+        return algun && !tiene;
+    }
+    string value() { ws(); if (i >= s.size()) return ""; char c = s[i];
+        if (c == '{') return object(); if (c == '[') return array(); if (c == '"') return rawstring();
+        string out; while (i < s.size() && s[i] != ',' && s[i] != '}' && s[i] != ']') { out += s[i]; i++; } return out; }
+    string object() { string out = "{"; i++; ws(); bool first = true;
+        if (i < s.size() && s[i] == '}') { i++; return "{}"; }
+        while (i < s.size()) { ws(); if (i >= s.size() || s[i] != '"') break;
+            string kc; string kr = rawstring(&kc); ws(); if (i < s.size() && s[i] == ':') i++; ws();
+            string val = value(); bool drop = otro(kc);
+            if (!drop) { if (!first) out += ","; out += "\n  " + kr + ": " + val; first = false; }
+            ws(); if (i < s.size() && s[i] == ',') { i++; continue; } if (i < s.size() && s[i] == '}') { i++; break; } break; }
+        out += first ? "}" : "\n}"; return out; }
+    string array() { string out = "["; i++; ws(); bool first = true;
+        if (i < s.size() && s[i] == ']') { i++; return "[]"; }
+        while (i < s.size()) { ws(); char c = s[i]; bool drop = false; string val;
+            if (c == '"') { string ct; val = rawstring(&ct); drop = otro(ct); } else val = value();
+            if (!drop) { if (!first) out += ","; out += "\n  " + val; first = false; }
+            ws(); if (i < s.size() && s[i] == ',') { i++; continue; } if (i < s.size() && s[i] == ']') { i++; break; } break; }
+        out += first ? "]" : "\n]"; return out; }
+};
+static string filtrar_config_slot(const string& s, int keep) { FiltroConfig f(s, keep); return f.value(); }
+
 // Crea una COPIA del mod dejando solo 'keep'. Devuelve el nombre de la copia, o "" si falla.
 static string crear_mod_un_slot(const string& mod, int keep) {
     char suf[8]; snprintf(suf, sizeof suf, "C%02d", keep);
     string nombre = mod + " (solo " + string(suf) + ")";
     if (existe(RUTA_MODS + "/" + nombre)) nombre += " " + ahora("%H%M%S");
     int n = copiar_un_slot_rec(RUTA_MODS + "/" + mod, RUTA_MODS + "/" + nombre, "", keep);
+    if (n > 0) {   // limpia config.json para que no queden referencias a otros slots
+        string cfg = RUTA_MODS + "/" + nombre + "/config.json";
+        if (existe(cfg)) {
+            string filt = filtrar_config_slot(leer(cfg), keep);
+            if (!filt.empty()) escribir(cfg, filt);
+        }
+    }
     return n > 0 ? nombre : string();
 }
 
