@@ -360,16 +360,25 @@ static void cargar_mods(void (*progreso)(size_t, size_t)) {
 // ¿la ruta menciona algún slot cNN y NINGUNO es 'keep'? -> pertenece a otro slot
 static bool ruta_otro_slot(const string& rel, int keep) {
     bool algun = false, tiene = false;
+    auto marca = [&](int val) { algun = true; if (val == keep) tiene = true; };
+    // 1) tokens cNN / cNNN (carpetas de slot, ef_x_cNN, vc_x_cNN, se_x_cNN, etc.)
     for (size_t i = 0; i < rel.size(); i++) {
         char c = rel[i];
         if ((c == 'c' || c == 'C') && (i == 0 || !isalnum((unsigned char)rel[i - 1]))) {
             size_t j = i + 1; int d = 0, val = 0;
             while (j < rel.size() && rel[j] >= '0' && rel[j] <= '9' && d < 3) { val = val * 10 + (rel[j] - '0'); j++; d++; }
-            if (d >= 2 && (j >= rel.size() || !(rel[j] >= '0' && rel[j] <= '9'))) {
-                algun = true;
-                if (val == keep) tiene = true;
-            }
+            if (d >= 2 && (j >= rel.size() || !(rel[j] >= '0' && rel[j] <= '9'))) marca(val);
         }
+    }
+    // 2) retratos de UI tipo chara_0_<fighter>_NN.bntx (el slot va como _NN antes de la extension)
+    size_t bar = rel.rfind('/');
+    string base = (bar == string::npos) ? rel : rel.substr(bar + 1);
+    for (size_t i = 0; i < base.size(); i++) base[i] = (char)tolower((unsigned char)base[i]);
+    if (base.compare(0, 6, "chara_") == 0) {
+        size_t punto = base.rfind('.');
+        if (punto != string::npos && punto >= 3 && base[punto - 3] == '_' &&
+            isdigit((unsigned char)base[punto - 2]) && isdigit((unsigned char)base[punto - 1]))
+            marca((base[punto - 2] - '0') * 10 + (base[punto - 1] - '0'));
     }
     return algun && !tiene;
 }

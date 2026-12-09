@@ -279,7 +279,7 @@ enum { HK_TAB = 1, HK_ROW, HK_BTN };
 enum { BTN_GUARDAR = 1, BTN_SMASH, BTN_USER_PREV, BTN_USER_NEXT, BTN_NINTENDO, BTN_NEXTENDO, BTN_SACAR, BTN_LANG_ES, BTN_LANG_EN, BTN_UPDATE };
 
 // --- auto-actualizador ---
-static const char* VER_APP = "2.3.4";
+static const char* VER_APP = "2.3.5";
 static const string REPO_API = "https://api.github.com/repos/Jullz-ajv/Ultimate-Mod-Changer/releases/latest";
 static const string RUTA_NRO = string(ROOT) + "switch/UltimateModChanger/UltimateModChanger.nro";
 static InfoUpd g_upd;            // resultado de la ultima consulta
@@ -303,7 +303,8 @@ static Pantalla g_pant = P_PERSONAJES;
 static int g_sel = 0;
 static int g_scroll = 0;
 static int g_scroll_off = 0;        // desplazamiento fino (px) dentro de la fila superior: scroll tactil suave
-static bool g_touch_scroll = false; // true mientras se arrastra con el dedo (desactiva el reencuadre a la seleccion)
+static bool g_touch_scroll = false; // true mientras se arrastra o hay inercia (desactiva el reencuadre a la seleccion)
+static double g_fling = 0;          // velocidad de inercia (px/frame) tras soltar el dedo
 static string g_aviso;
 static Uint32 g_aviso_t = 0;
 static bool g_solo_activos = false;
@@ -1016,28 +1017,33 @@ static void pant_plugins() {
     rbox(12, base - 6, W - 24, (by - 12) - (base - 6), 10, C_PANEL);
     int fv = (by - 12 - base) / FILA;
     // scroll propio (la lista es mas corta que el resto por la barra de botones)
-    if (g_sel < g_scroll) g_scroll = g_sel;
-    if (g_sel >= g_scroll + fv) g_scroll = g_sel - fv + 1;
+    if (!g_touch_scroll) {                       // navegacion normal sigue a la seleccion; el touch no
+        g_scroll_off = 0;
+        if (g_sel < g_scroll) g_scroll = g_sel;
+        if (g_sel >= g_scroll + fv) g_scroll = g_sel - fv + 1;
+    }
     if (g_scroll > std::max(0, total - fv)) g_scroll = std::max(0, total - fv);
     if (g_scroll < 0) g_scroll = 0;
     if (total == 0)
         texto(f_med, g_idioma == L_ES ? "No hay plugins en la carpeta." : "No plugins in the folder.",
               40, base + 14, C_SUAVE, 0);
-    for (int i = 0; i < fv && g_scroll + i < total; i++) {
+    SDL_Rect clpg{0, base, W, (by - 12) - base}; SDL_RenderSetClipRect(ren, &clpg);
+    for (int i = 0; i <= fv && g_scroll + i < total; i++) {
         int idx = g_scroll + i; bool sel = idx == g_sel; auto& p = g_plugs[idx];
-        int y = base + i * FILA;
+        int y = base + i * FILA - g_scroll_off;
         if (sel) { sombra(20, y, W - 44, FILA - 2, 9); para_grad(20, y, W - 44, FILA - 2, 9, C_SEL_A, C_SEL_B);
                    para_borde(20, y, W - 44, FILA - 2, 9, C_ORO); }
         else para(20, y, W - 44, FILA - 2, 9, idx % 2 ? C_PAR : C_PANEL2);
         // estado (activo = verde)
-        texto(f_tab, p.activo ? "ON" : "OFF", 48, y + 8, p.activo ? C_VERDE : C_SUAVE, 1);
+        texto(f_tab, p.activo ? "ON" : "OFF", 48, y + dy_fila(f_tab), p.activo ? C_VERDE : C_SUAVE, 1);
         Col nc = p.activo ? (sel ? C_TXT : C_TXT) : C_SUAVE;
         texto(f_med, recorta(f_med, p.nombre, W - 220), 96, y + dy_fila(f_med), nc, 0);
         bool problema = false;
         for (auto& pr : g_plug) if (pr.archivo == p.nombre) problema = true;
-        if (problema) texto(f_sml, g_idioma == L_ES ? "puede botar el juego" : "may crash", W - 56, y + 11, C_ROJO, 2);
+        if (problema) texto(f_sml, g_idioma == L_ES ? "puede botar el juego" : "may crash", W - 56, y + dy_fila(f_sml), C_ROJO, 2);
         hit(20, y, W - 44, FILA - 2, HK_ROW, idx);
     }
+    SDL_RenderSetClipRect(ren, nullptr);
     scrollbar(total);
     dibujar_footer(g_idioma == L_ES ? "A  on/off      X  cambiar modo online      Y  sacar problemas      R3  buscar actualizacion"
                                     : "A  on/off      X  switch online mode      Y  remove problems      R3  check for updates");
@@ -1062,8 +1068,8 @@ static void pant_char() {
         roundedRectangleRGBA(ren, 44, y + 6, 102, y + 36, 8, 0x12, 0x0b, 0x0e, 255);
         texto(f_tab, cs, 73, y + 7, {0x14, 0x0e, 0x10, 255}, 1);
         auto& v = occ[{g_pj_actual, s}];
-        if (v.empty()) texto(f_med, T(S_GAMEORIG), 110, y + 9, sel ? C_TXT : C_SUAVE, 0);
-        else if (v.size() == 1) texto(f_med, recorta(f_med, mods[v[0]].nombre, barw - 130), 110, y + 9, sel ? C_TXT : C_VERDE, 0);
+        if (v.empty()) texto(f_med, T(S_GAMEORIG), 110, y + dy_fila(f_med), sel ? C_TXT : C_SUAVE, 0);
+        else if (v.size() == 1) texto(f_med, recorta(f_med, mods[v[0]].nombre, barw - 130), 110, y + dy_fila(f_med), sel ? C_TXT : C_VERDE, 0);
         else {
             string j; for (int i : v) j += (j.empty() ? "" : " | ") + mods[i].nombre;
             texto(f_med, Ts(S_CLASH) + ": " + recorta(f_med, j, barw - 200), 110, y + dy_fila(f_med), C_ROJO, 0);
@@ -1149,7 +1155,7 @@ static void pant_slot() {
         if (sel) { sombra(24, y, barw, FILA - 2, 9); para_grad(24, y, barw, FILA - 2, 9, C_SEL_A, C_SEL_B);
                    para_borde(24, y, barw, FILA - 2, 9, C_ORO); para(16, y, 10, FILA - 2, 6, C_ORO); }
         else para(24, y, barw, FILA - 2, 9, idx % 2 ? C_PAR : C_PANEL);
-        if (idx == 0) texto(f_med, T(S_GAMEORIG), 40, y + 9, sel ? C_TXT : C_SUAVE, 0);
+        if (idx == 0) texto(f_med, T(S_GAMEORIG), 40, y + dy_fila(f_med), sel ? C_TXT : C_SUAVE, 0);
         else {
             int mi = g_cands[idx - 1];
             bool on = marcados.count(mi);
@@ -1545,8 +1551,7 @@ int main(int, char**) {
         if (!revisar_plugins().empty()) avisar(g_idioma == L_ES ? "OJO: hay archivos raros en Plugins que pueden botar el juego." : "Heads up: odd files in Plugins may crash the game.");
     }
 
-    int tx0 = 0, ty0 = 0, scroll0 = 0; long pos0 = 0; bool drag = false, touching = false;
-    (void)scroll0;
+    int tx0 = 0, ty0 = 0, cy_prev = 0; long pos0 = 0; bool drag = false, touching = false;
     static int rep = 0;
 
     while (appletMainLoop()) {
@@ -1676,55 +1681,70 @@ int main(int, char**) {
         if (kd & HidNpadButton_Minus) { g_idioma = g_idioma == L_ES ? L_EN : L_ES; guardar_idioma(); g_dirty = true; }
         if (kd & HidNpadButton_Plus) { if (cambios) guardar_ui(); break; }
 
-        // touch
+        // ---- touch con posicion continua + inercia ----
+        int rowH = (g_pant == P_PERSONAJES) ? (TILE_H + GAPY) : FILA;
+        int fvv  = (g_pant == P_PERSONAJES) ? GROWS : filas_visibles();
+        int spann = (g_pant == P_PERSONAJES) ? ((total + GCOLS - 1) / GCOLS) : total;
+        long maxpos = (long)std::max(0, spann - fvv) * rowH;
         HidTouchScreenState ts;
         if (hidGetTouchScreenStates(&ts, 1) && ts.count > 0) {
             int cx = ts.touches[0].x, cy = ts.touches[0].y;
-            int rowH = (g_pant == P_PERSONAJES) ? (TILE_H + GAPY) : FILA;
-            if (!touching) { touching = true; tx0 = cx; ty0 = cy; drag = false;
-                             pos0 = (long)g_scroll * rowH + g_scroll_off; }
-            else if (drag || abs(cy - ty0) > 8) {
-                drag = true; g_touch_scroll = true;
-                int fv   = (g_pant == P_PERSONAJES) ? GROWS : filas_visibles();
-                int span = (g_pant == P_PERSONAJES) ? ((total + GCOLS - 1) / GCOLS) : total;
-                long maxpos = (long)std::max(0, span - fv) * rowH;
-                long pos = pos0 + (ty0 - cy);                 // 1:1 con el dedo (pixeles)
-                if (pos < 0) pos = 0;
-                if (pos > maxpos) pos = maxpos;
-                g_scroll = (int)(pos / rowH);
-                g_scroll_off = (int)(pos % rowH);
-                g_dirty = true;
-            }
-        } else if (touching) {
-            touching = false;
-            if (drag) {
-                int rowH = (g_pant == P_PERSONAJES) ? (TILE_H + GAPY) : FILA;
-                if (g_scroll_off > rowH / 2) g_scroll++;       // alinear a la fila mas cercana al soltar
-                g_scroll_off = 0;
-                int fv   = (g_pant == P_PERSONAJES) ? GROWS : filas_visibles();
-                int span = (g_pant == P_PERSONAJES) ? ((total + GCOLS - 1) / GCOLS) : total;
-                if (g_scroll > std::max(0, span - fv)) g_scroll = std::max(0, span - fv);
-                if (g_scroll < 0) g_scroll = 0;
-                if (g_pant == P_PERSONAJES) {                  // la seleccion entra en lo visible
-                    int top = g_scroll * GCOLS, bot = (g_scroll + GROWS) * GCOLS - 1;
-                    if (g_sel < top) g_sel = std::min(total - 1, top);
-                    if (g_sel > bot)  g_sel = std::min(total - 1, bot);
-                } else {
-                    if (g_sel < g_scroll) g_sel = g_scroll;
-                    if (g_sel >= g_scroll + fv) g_sel = g_scroll + fv - 1;
+            if (!touching) { touching = true; tx0 = cx; ty0 = cy; cy_prev = cy; drag = false;
+                             pos0 = (long)g_scroll * rowH + g_scroll_off; g_fling = 0; }
+            else {
+                if (!drag && abs(cy - ty0) > 8) drag = true;
+                if (drag) {
+                    g_touch_scroll = true;
+                    long pos = pos0 + (ty0 - cy);             // 1:1 con el dedo (pixeles)
+                    if (pos < 0) pos = 0;
+                    if (pos > maxpos) pos = maxpos;
+                    g_scroll = (int)(pos / rowH);
+                    g_scroll_off = (int)(pos % rowH);
+                    g_fling = 0.55 * g_fling + 0.45 * (double)(cy_prev - cy);   // velocidad suavizada
+                    cy_prev = cy;
+                    g_dirty = true;
                 }
-                g_touch_scroll = false;
-                g_dirty = true;
-            } else {
-                int tb = hit_en(tx0, ty0, HK_TAB), bt = hit_en(tx0, ty0, HK_BTN), rw = hit_en(tx0, ty0, HK_ROW);
-                if (tb >= 0 && g_pant <= P_PLUGINS) entrar_tab(tb);
-                else if (bt >= 0) accion_boton(bt);
-                else if (rw >= 0) { g_sel = rw; activar_fila(rw); }
-                g_dirty = true;
+            }
+        } else {
+            if (touching) {                                  // se acaba de soltar
+                touching = false;
+                if (!drag) {                                 // fue un tap, no un arrastre
+                    int tb = hit_en(tx0, ty0, HK_TAB), bt = hit_en(tx0, ty0, HK_BTN), rw = hit_en(tx0, ty0, HK_ROW);
+                    if (tb >= 0 && g_pant <= P_PLUGINS) entrar_tab(tb);
+                    else if (bt >= 0) accion_boton(bt);
+                    else if (rw >= 0) { g_sel = rw; activar_fila(rw); }
+                    g_touch_scroll = false; g_dirty = true;
+                }
+                // si fue arrastre, la inercia de abajo sigue corriendo
+            }
+            if (!touching && g_touch_scroll) {               // inercia tras soltar
+                if (std::abs(g_fling) >= 1.0) {
+                    long pos = (long)g_scroll * rowH + g_scroll_off + (long)llround(g_fling);
+                    if (pos < 0) { pos = 0; g_fling = 0; }
+                    if (pos > maxpos) { pos = maxpos; g_fling = 0; }
+                    g_scroll = (int)(pos / rowH);
+                    g_scroll_off = (int)(pos % rowH);
+                    g_fling *= 0.90;                          // friccion
+                    g_dirty = true;
+                } else {                                     // se agoto: alinear a fila y devolver control
+                    if (g_scroll_off > rowH / 2) g_scroll++;
+                    g_scroll_off = 0; g_fling = 0;
+                    if (g_scroll > std::max(0, spann - fvv)) g_scroll = std::max(0, spann - fvv);
+                    if (g_scroll < 0) g_scroll = 0;
+                    if (g_pant == P_PERSONAJES) {
+                        int top = g_scroll * GCOLS, bot = (g_scroll + GROWS) * GCOLS - 1;
+                        if (g_sel < top) g_sel = std::min(total - 1, top);
+                        if (g_sel > bot)  g_sel = std::min(total - 1, bot);
+                    } else {
+                        if (g_sel < g_scroll) g_sel = g_scroll;
+                        if (g_sel >= g_scroll + fvv) g_sel = g_scroll + fvv - 1;
+                    }
+                    g_touch_scroll = false; drag = false; g_dirty = true;
+                }
             }
         }
 
-        asegurar_visible(lista_total());
+        asegurar_visible(total);   // 'total' ya se calculo arriba; evita recalcular la lista cada frame
         bool animando = (g_pant == P_PERSONAJES && g_anim_fr.size() >= 2);
         if (g_dirty) { render(); g_dirty = false; }
         else if (animando) { render(); svcSleepThread(70000000ULL); }  // ~14 fps para el gif del seleccionado
