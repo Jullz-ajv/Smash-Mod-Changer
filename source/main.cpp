@@ -320,6 +320,8 @@ static bool g_touch_scroll = false; // true mientras se arrastra o hay inercia (
 static double g_fling = 0;          // velocidad de inercia (px/frame) tras soltar el dedo
 static double g_posf = 0;           // posicion de scroll en pixeles con sub-pixel (estilo iOS)
 static bool   g_rest = false;       // reposo tras scroll tactil: no re-encajar a fila hasta que haya navegacion
+static Uint32 g_last_ms = 0;        // ultimo instante medido, para fisica por tiempo real (fluidez pareja a cualquier fps)
+static Uint32 g_sel_t = 0;          // instante del ultimo cambio de seleccion (para animar el marcador)
 static Uint32 g_trans_t = 0;        // momento del ultimo cambio de pantalla (para el fundido)
 static int g_fling_pant = -1;       // pantalla donde empezo el arrastre/inercia (para no "colarse" a otra)
 
@@ -361,6 +363,13 @@ static const char* TABS[] = {"Personajes", "Stages", "HUD", "Todos los mods", "P
 static const int NTABS = 6;
 
 static void avisar(const string& s) { g_aviso = s; g_aviso_t = SDL_GetTicks(); g_dirty = true; }
+// ancho animado del marcador de seleccion: crece 2->10 px en ~140ms (feedback suave al seleccionar)
+static int marca_w() {
+    Uint32 e = SDL_GetTicks() - g_sel_t;
+    if (e >= 140) return 10;
+    double t = e / 140.0; t = 1.0 - (1.0 - t) * (1.0 - t);   // ease-out
+    return 2 + (int)(8 * t);
+}
 
 static void recalcular_pjs() {
     std::set<string> set;
@@ -1300,7 +1309,7 @@ static void pant_char() {
         bool sel = s == g_sel;
         int y = y0 + s * 46;
         if (sel) { sombra(24, y, barw, 42, 11); para_grad(24, y, barw, 42, 11, C_SEL_A, C_SEL_B);
-                   para_borde(24, y, barw, 42, 11, C_ORO); para(16, y, 10, 42, 6, C_ORO); }
+                   para_borde(24, y, barw, 42, 11, C_ORO); para(16, y, marca_w(), 42, 6, C_ORO); }
         else para(24, y, barw, 42, 11, s % 2 ? C_PAR : C_PANEL2);
         char cs[6]; snprintf(cs, sizeof cs, "C%02d", s);
         // chip redondeado con brillo (bevel) y el CXX centrado
@@ -1323,7 +1332,7 @@ static void pant_char() {
     {
         int s = 8; bool sel = s == g_sel; int y = y0 + s * 46;
         if (sel) { sombra(24, y, barw, 42, 11); para_grad(24, y, barw, 42, 11, C_SEL_A, C_SEL_B);
-                   para_borde(24, y, barw, 42, 11, C_ORO); para(16, y, 10, 42, 6, C_ORO); }
+                   para_borde(24, y, barw, 42, 11, C_ORO); para(16, y, marca_w(), 42, 6, C_ORO); }
         else para(24, y, barw, 42, 11, C_PANEL2);
         roundedBoxRGBA(ren, 44, y + 6, 114, y + 36, 8, 0x8a, 0x5f, 0xd3, 255);
         roundedBoxRGBA(ren, 47, y + 8, 111, y + 20, 6, 0xb4, 0x8f, 0xf0, 80);
@@ -1368,7 +1377,7 @@ static void pant_efectos() {
         int idx = g_scroll + i; bool sel = idx == g_sel; int mi = ef[idx]; bool on = marcados.count(mi);
         int y = base + i * FILA - g_scroll_off;
         if (sel) { sombra(24, y, barw, FILA - 2, 9); para_grad(24, y, barw, FILA - 2, 9, C_SEL_A, C_SEL_B);
-                   para_borde(24, y, barw, FILA - 2, 9, C_ORO); para(16, y, 10, FILA - 2, 6, C_ORO); }
+                   para_borde(24, y, barw, FILA - 2, 9, C_ORO); para(16, y, marca_w(), FILA - 2, 6, C_ORO); }
         else para(24, y, barw, FILA - 2, 9, idx % 2 ? C_PAR : C_PANEL);
         texto(f_med, on ? "[x]" : "[ ]", 40, y + dy_fila(f_med), on ? C_VERDE : C_SUAVE, 0);
         texto(f_med, recorta(f_med, mods[mi].nombre, barw - 320), 90, y + dy_fila(f_med), sel ? C_TXT : (on ? C_VERDE : C_TXT), 0);
@@ -1399,7 +1408,7 @@ static void pant_slot() {
         int idx = g_scroll + i; bool sel = idx == g_sel;
         int y = base + i * FILA - g_scroll_off;
         if (sel) { sombra(24, y, barw, FILA - 2, 9); para_grad(24, y, barw, FILA - 2, 9, C_SEL_A, C_SEL_B);
-                   para_borde(24, y, barw, FILA - 2, 9, C_ORO); para(16, y, 10, FILA - 2, 6, C_ORO); }
+                   para_borde(24, y, barw, FILA - 2, 9, C_ORO); para(16, y, marca_w(), FILA - 2, 6, C_ORO); }
         else para(24, y, barw, FILA - 2, 9, idx % 2 ? C_PAR : C_PANEL);
         if (idx == 0) texto(f_med, T(S_GAMEORIG), 40, y + dy_fila(f_med), sel ? C_TXT : C_SUAVE, 0);
         else {
@@ -1865,6 +1874,41 @@ int main(int argc, char** argv) {
     bool frenado = false;                      // true si el toque actual sirvio para frenar una inercia
     static int rep = 0;
 
+    // ---- pantalla de inicio "toca para empezar" ----
+    {
+        bool es = (g_idioma == L_ES);
+        Uint32 t0 = SDL_GetTicks();
+        bool primero = true;   // ignora un toque/boton que venga arrastrado del arranque
+        while (appletMainLoop()) {
+            padUpdate(&pad);
+            u64 kd = padGetButtonsDown(&pad);
+            HidTouchScreenState ts;
+            bool toque = (hidGetTouchScreenStates(&ts, 1) && ts.count > 0);
+            Uint32 el = SDL_GetTicks() - t0;
+            if (!primero && el > 250 && (kd || toque)) { son_ok(); break; }   // cualquier boton o toque entra
+            primero = false;
+            double fade = el < 450 ? (double)el / 450.0 : 1.0;
+            fondo_pantalla();
+            int lsz = 240;
+            if (g_logo) {
+                SDL_SetTextureAlphaMod(g_logo, (Uint8)(255 * fade));
+                SDL_Rect d{ (W - lsz) / 2, 120, lsz, lsz };
+                SDL_RenderCopy(ren, g_logo, nullptr, &d);
+                SDL_SetTextureAlphaMod(g_logo, 255);
+            }
+            Col fondo = { 0x12, 0x0b, 0x0e, 255 };
+            texto(f_big, "ULTIMATE MOD CHANGER", W / 2, 388, mezcla(fondo, C_ORO, fade), 1);
+            texto(f_med, es ? "Gestor de mods  -  Smash Ultimate" : "Mod manager  -  Smash Ultimate",
+                  W / 2, 438, mezcla(fondo, C_SUAVE, fade), 1);
+            double pulse = 0.35 + 0.65 * (0.5 + 0.5 * sin(SDL_GetTicks() / 360.0));   // latido suave
+            texto(f_tab, es ? "Pulsa A o toca la pantalla para empezar" : "Press A or tap the screen to start",
+                  W / 2, 566, mezcla(fondo, C_TXT, pulse * fade), 1);
+            SDL_RenderPresent(ren);
+            svcSleepThread(16000000ULL);
+        }
+        g_last_ms = 0;   // reinicia el reloj de la fisica del touch
+    }
+
     while (appletMainLoop()) {
         padUpdate(&pad);
         u64 kd = padGetButtonsDown(&pad);
@@ -2021,6 +2065,12 @@ int main(int argc, char** argv) {
         int spann = (g_pant == P_PERSONAJES) ? ((total + GCOLS - 1) / GCOLS) : total;
         long maxpos = (long)std::max(0, spann - fvv) * rowH;
         const double LO = 0, HI = (double)maxpos;
+        // dt real del frame -> fisica independiente de los fps (misma fluidez aunque baje a 30/45)
+        Uint32 now_ms = SDL_GetTicks();
+        double dt = g_last_ms ? (double)(now_ms - g_last_ms) : 16.6667;
+        if (dt < 1) dt = 1; if (dt > 50) dt = 50;      // acota saltos (teclado, descargas)
+        g_last_ms = now_ms;
+        double fr = dt / 16.6667;                       // 1.0 = un frame ideal de 60fps
         // deriva g_scroll + g_scroll_off desde la posicion sub-pixel; el sobre-scroll se pliega en el offset
         auto derivar = [&]() {
             double cpos = g_posf < LO ? LO : (g_posf > HI ? HI : g_posf);
@@ -2047,9 +2097,9 @@ int main(int argc, char** argv) {
                     if (objetivo < LO)      g_posf = LO - (LO - objetivo) * 0.40;
                     else if (objetivo > HI) g_posf = HI + (objetivo - HI) * 0.40;
                     else                    g_posf = objetivo;
-                    double d = (double)(cy_prev - cy);           // px de este frame
+                    double d = (double)(cy_prev - cy) / fr;      // px por frame-ideal (normalizado al tiempo real)
                     g_fling = 0.42 * g_fling + 0.58 * d;         // velocidad (sigue al dedo, responde al tiron)
-                    if (g_fling > 120) g_fling = 120; if (g_fling < -120) g_fling = -120;
+                    if (g_fling > 150) g_fling = 150; if (g_fling < -150) g_fling = -150;
                     cy_prev = cy;
                     derivar();
                     g_dirty = true;
@@ -2076,14 +2126,14 @@ int main(int argc, char** argv) {
                 bool fuera = (g_posf < LO || g_posf > HI);
                 if (fuera) {                                     // rebote elastico hacia el borde
                     double edge = (g_posf < LO) ? LO : HI;
-                    g_fling += (edge - g_posf) * 0.17;           // resorte
-                    g_fling *= 0.68;                             // amortiguacion
-                    g_posf  += g_fling;
+                    g_fling += (edge - g_posf) * 0.17 * fr;      // resorte
+                    g_fling *= pow(0.68, fr);                    // amortiguacion (por tiempo real)
+                    g_posf  += g_fling * fr;
                     if (std::abs(g_posf - edge) < 0.5 && std::abs(g_fling) < 0.6) { g_posf = edge; g_fling = 0; }
                     derivar(); g_dirty = true;
-                } else if (std::abs(g_fling) >= 0.12) {          // glide libre con friccion tipo iOS
-                    g_posf  += g_fling;
-                    g_fling *= 0.955;                            // friccion suave -> glide largo
+                } else if (std::abs(g_fling) >= 0.10) {          // glide libre con friccion tipo iOS
+                    g_posf  += g_fling * fr;
+                    g_fling *= pow(0.962, fr);                   // friccion suave -> glide largo y parejo
                     if (g_posf < LO - 100) g_posf = LO - 100;    // tope del sobre-scroll al lanzar fuerte
                     if (g_posf > HI + 100) g_posf = HI + 100;
                     derivar(); g_dirty = true;
@@ -2106,14 +2156,17 @@ int main(int argc, char** argv) {
 
         if (g_sel != sel_ant || g_pant != pant_ant) {        // tick al cambiar de opcion/pantalla
             tick(g_pant != pant_ant ? 1150 : 1500, 12);
+            g_sel_t = SDL_GetTicks();                             // anima el marcador de seleccion
             if (g_pant != pant_ant) {                             // dispara el fundido y corta la inercia
                 g_trans_t = SDL_GetTicks();
                 g_touch_scroll = false; g_rest = false; g_fling = 0; g_scroll_off = 0;
+                total = lista_total();   // la pantalla cambio: recalcula el total del NUEVO destino
+                                         // (antes se recortaba g_sel con el total viejo -> al salir de un slot volvia al C00)
             }
             sel_ant = g_sel; pant_ant = g_pant;
         }
-        if (SDL_GetTicks() - g_trans_t < 180) g_dirty = true;     // sigue redibujando durante el fundido
-        asegurar_visible(total);   // 'total' ya se calculo arriba; evita recalcular la lista cada frame
+        if (SDL_GetTicks() - g_trans_t < 180 || SDL_GetTicks() - g_sel_t < 150) g_dirty = true;  // redibuja durante fundido / animacion de seleccion
+        asegurar_visible(total);   // total ya corresponde a la pantalla actual (se recalcula al cambiar de pantalla)
         bool animando = (g_pant == P_PERSONAJES && g_anim_fr.size() >= 2);
         if (g_dirty) { render(); g_dirty = false; }
         else if (animando) { render(); svcSleepThread(70000000ULL); }  // ~14 fps para el gif del seleccionado

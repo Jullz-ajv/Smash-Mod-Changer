@@ -5,7 +5,11 @@ Formato: versión más reciente arriba. Nunca borra nada (lo que sobra va a `_RE
 
 ## v2.4.3
 **Switch**
-- **Arreglado el número de versión**: el rótulo dentro de la app estaba fijo en "2.4.1", así que aunque instalaras builds nuevas seguía mostrando 2.4.1 y el chequeo de updates quedaba en bucle. Ahora el número sale automático del build y siempre coincide. (El código nuevo —touch iOS, updater robusto— ya estaba corriendo; era solo el rótulo.)
+- **Arreglado DE VERDAD el salto de slot**: al salir con B de un slot volvía al C00 (o unos slots arriba). La causa real: al cambiar de pantalla se recortaba la selección con el total viejo (el de la lista de skins, más corta). Ahora el total se recalcula al cambiar de pantalla, así que vuelves exactamente al slot donde estabas.
+- **Pantalla de inicio "toca para empezar"** con logo y entrada por A o toque.
+- **Touch por tiempo real**: la física ya no depende de los fps (fluidez pareja aunque baje a 30/45) y el glide es más largo y suave.
+- **Animación de selección**: el marcador dorado crece suave al moverte por las listas.
+- **Arreglado el número de versión**: el rótulo dentro de la app estaba fijo en "2.4.1", así que aunque instalaras builds nuevas seguía mostrando 2.4.1 y el chequeo de updates quedaba en bucle. Ahora el número sale automático del build y siempre coincide.
 - **Actualizador arreglado**: ahora actualiza el `.nro` **que realmente lanzaste** (usa la ruta real de arranque, no una fija) y lo reemplaza sobrescribiendo el contenido en el sitio (funciona aunque el loader tenga el archivo en uso). Soluciona el caso "se descarga, reinicio y sigue en la versión anterior".
 - La pantalla de "Listo" ahora muestra la ruta exacta que se actualizó.
 - **Touch estilo iOS**: scroll sub-pixel (no "encaja" a la fuerza), fricción de glide largo, velocidad real al soltar y rebote elástico en los bordes.
