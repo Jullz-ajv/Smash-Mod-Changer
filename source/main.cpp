@@ -285,10 +285,10 @@ static string recorta(TTF_Font* f, const string& s, int maxw) {
 struct Hit { SDL_Rect r; int kind; int data; };
 static std::vector<Hit> g_hits;
 enum { HK_TAB = 1, HK_ROW, HK_BTN };
-enum { BTN_GUARDAR = 1, BTN_SMASH, BTN_USER_PREV, BTN_USER_NEXT, BTN_NINTENDO, BTN_NEXTENDO, BTN_SACAR, BTN_LANG_ES, BTN_LANG_EN, BTN_UPDATE, BTN_SONIDO };
+enum { BTN_GUARDAR = 1, BTN_SMASH, BTN_USER_PREV, BTN_USER_NEXT, BTN_NINTENDO, BTN_NEXTENDO, BTN_SACAR, BTN_LANG_ES, BTN_LANG_EN, BTN_UPDATE, BTN_SONIDO, BTN_GB_FOTO };
 
 // --- auto-actualizador ---
-static const char* VER_APP = "2.3.8";
+static const char* VER_APP = "2.3.9";
 static const string REPO_API = "https://api.github.com/repos/Jullz-ajv/Ultimate-Mod-Changer/releases/latest";
 static const string RUTA_NRO = string(ROOT) + "switch/UltimateModChanger/UltimateModChanger.nro";
 static InfoUpd g_upd;            // resultado de la ultima consulta
@@ -306,7 +306,7 @@ static int hit_en(int px, int py, int kind) {
 }
 
 // ------------------------------------------------------------------ estado UI
-enum Pantalla { P_PERSONAJES, P_STAGES, P_HUD, P_MODS, P_PERFILES, P_PLUGINS, P_CHAR, P_SLOT, P_EFECTOS, P_CHANGELOG };
+enum Pantalla { P_PERSONAJES, P_STAGES, P_HUD, P_MODS, P_PERFILES, P_PLUGINS, P_CHAR, P_SLOT, P_EFECTOS, P_CHANGELOG, P_GB };
 static int g_tab = 0;
 static Pantalla g_pant = P_PERSONAJES;
 static int g_sel = 0;
@@ -398,6 +398,128 @@ static void recalcular_hud_lista() {
         g_lista_hud.push_back((int)i);
     }
     ordenar_lista(g_lista_hud);
+}
+
+// ============ GameBanana: buscar y traer foto/autor para un mod ============
+struct GBItem { long id = 0; string nombre; };
+static vector<GBItem> g_gb;        // resultados actuales
+static int g_gb_mod = -1;          // indice de 'mods' al que le asignamos foto
+static string g_gb_estado;         // mensaje de estado en pantalla
+static string g_gb_autor, g_gb_desc;
+
+static string url_encode(const string& s) {
+    static const char* h = "0123456789ABCDEF";
+    string o;
+    for (unsigned char c : s) {
+        if (isalnum(c) || c == '-' || c == '_' || c == '.' || c == '~') o += (char)c;
+        else { o += '%'; o += h[c >> 4]; o += h[c & 15]; }
+    }
+    return o;
+}
+// valor string de la 1a "key":"..." desde 'from'
+static string js_str(const string& s, const string& key, size_t from = 0) {
+    string pat = "\"" + key + "\"";
+    size_t p = s.find(pat, from); if (p == string::npos) return "";
+    p = s.find(':', p + pat.size()); if (p == string::npos) return "";
+    p++; while (p < s.size() && (s[p] == ' ' || s[p] == '\t' || s[p] == '\n')) p++;
+    if (p >= s.size() || s[p] != '"') return "";
+    p++; string o;
+    while (p < s.size()) {
+        char c = s[p++];
+        if (c == '\\' && p < s.size()) { char e = s[p++];
+            if (e == 'n' || e == 't' || e == 'r') o += ' ';
+            else if (e == 'u') { if (p + 4 <= s.size()) p += 4; }
+            else o += e;
+            continue; }
+        if (c == '"') break;
+        o += c;
+    }
+    return o;
+}
+static long js_int(const string& s, const string& key, size_t from = 0) {
+    string pat = "\"" + key + "\"";
+    size_t p = s.find(pat, from); if (p == string::npos) return -1;
+    p = s.find(':', p + pat.size()); if (p == string::npos) return -1;
+    p++; while (p < s.size() && s[p] == ' ') p++;
+    long v = 0; bool any = false;
+    while (p < s.size() && s[p] >= '0' && s[p] <= '9') { v = v * 10 + (s[p] - '0'); p++; any = true; }
+    return any ? v : -1;
+}
+static vector<GBItem> gb_buscar(const string& q) {
+    vector<GBItem> out;
+    string url = "https://gamebanana.com/apiv11/Util/Search/Results?_sModelName=Mod&_sOrder=best_match"
+                 "&_idGameRow=6498&_nPage=1&_nPerpage=20&_sSearchString=" + url_encode(q);
+    string body;
+    if (!http_get(url, body)) return out;
+    size_t p = body.find("\"_aRecords\"");
+    if (p == string::npos) p = 0;
+    while (out.size() < 20) {
+        size_t idp = body.find("\"_idRow\"", p);
+        if (idp == string::npos) break;
+        long id = js_int(body, "_idRow", idp);
+        string nm = js_str(body, "_sName", idp);
+        string model = js_str(body, "_sModelName", idp);
+        if (id > 0 && model == "Mod" && !nm.empty()) out.push_back({id, nm});
+        p = idp + 8;
+    }
+    return out;
+}
+// url de la 1a imagen + autor + descripcion corta de un mod
+static bool gb_detalle(long id, string& img_url, string& autor, string& desc) {
+    string url = "https://gamebanana.com/apiv11/Mod/" + std::to_string(id) +
+                 "?_csvProperties=_aPreviewMedia,_aSubmitter,_sText,_aCategory";
+    string body;
+    if (!http_get(url, body)) return false;
+    size_t ip = body.find("\"_aImages\"");
+    string base = js_str(body, "_sBaseUrl", ip == string::npos ? 0 : ip);
+    string file = js_str(body, "_sFile", ip == string::npos ? 0 : ip);
+    if (base.empty() || file.empty()) return false;
+    img_url = base + "/" + file;
+    size_t sp = body.find("\"_aSubmitter\"");
+    autor = js_str(body, "_sName", sp == string::npos ? 0 : sp);
+    string raw = js_str(body, "_sText");
+    desc.clear(); bool tag = false;
+    for (char c : raw) {
+        if (c == '<') tag = true;
+        else if (c == '>') tag = false;
+        else if (!tag) desc += c;
+        if (desc.size() >= 160) break;
+    }
+    return true;
+}
+static void abrir_gb(int mod_idx) {
+    if (mod_idx < 0 || mod_idx >= (int)mods.size()) return;
+    g_gb_mod = mod_idx;
+    g_gb_autor.clear(); g_gb_desc.clear();
+    g_pant = P_GB; g_sel = 0; g_scroll = 0;
+    g_gb_estado = (g_idioma == L_ES ? "Buscando en GameBanana..." : "Searching GameBanana...");
+    g_gb.clear();
+    render();   // muestra "Buscando..." antes de la llamada bloqueante
+    g_gb = gb_buscar(mods[mod_idx].nombre);
+    g_gb_estado = g_gb.empty()
+        ? (g_idioma == L_ES ? "Sin resultados. R3 para buscar otro nombre." : "No results. R3 to search another name.")
+        : "";
+}
+static void gb_usar(int k) {
+    if (k < 0 || k >= (int)g_gb.size() || g_gb_mod < 0) return;
+    g_gb_estado = (g_idioma == L_ES ? "Bajando imagen..." : "Downloading image...");
+    render();
+    string img, autor, desc;
+    if (!gb_detalle(g_gb[k].id, img, autor, desc)) {
+        g_gb_estado = (g_idioma == L_ES ? "Ese mod no tiene imagen." : "That mod has no image.");
+        return;
+    }
+    g_gb_autor = autor; g_gb_desc = desc;
+    string ext = ".jpg"; size_t dot = img.find_last_of('.');
+    if (dot != string::npos) { string e = minus(img.substr(dot));
+        if (e == ".png" || e == ".jpg" || e == ".jpeg" || e == ".webp") ext = (e == ".jpeg" ? ".jpg" : e); }
+    string dest = RUTA_MODS + "/" + mods[g_gb_mod].nombre + "/preview" + ext;
+    if (http_descargar(img, dest)) {
+        mods[g_gb_mod].preview = "preview" + ext;
+        g_gb_estado = (g_idioma == L_ES ? "Foto guardada. Autor: " : "Image saved. Author: ") + autor;
+    } else {
+        g_gb_estado = (g_idioma == L_ES ? "No pude bajar la imagen." : "Couldn't download the image.");
+    }
 }
 
 // ------------------------------------------------------------------ geometria
@@ -945,8 +1067,17 @@ static void pant_personajes() {
     dibujar_footer(pie);
 }
 
+static void boton_foto_gb() {   // pastilla tocable para traer la foto del mod seleccionado desde GameBanana
+    int w = 154, h = 38, x = W - 16 - w, y = Y_TABS;
+    para_grad(x, y, w, h, 10, C_ORO, C_ORO2);
+    para_borde(x, y, w, h, 10, {0, 0, 0, 120});
+    texto(f_tab, g_idioma == L_ES ? "FOTO GB" : "GB IMAGE", x + (w + 10) / 2,
+          y + (h - alto_texto(f_tab, "M")) / 2, Col{0x24, 0x12, 0x05, 255}, 1);
+    hit(x, y, w + 10, h, HK_BTN, BTN_GB_FOTO);
+}
 static void pant_mods() {
     recalcular_mods_lista();
+    boton_foto_gb();
     asegurar_visible((int)g_lista_mods.size());
     int fv = filas_visibles();
     SDL_Rect cl{0, Y_LISTA, W, Y_FOOT - 8 - Y_LISTA}; SDL_RenderSetClipRect(ren, &cl);
@@ -976,6 +1107,7 @@ static void pant_mods() {
 
 // lista de toggles para Stages / HUD (misma mecanica que "Todos los mods")
 static void pant_toggle_lista(const vector<int>& lista, int modo, int footid, int vacioid) {
+    boton_foto_gb();
     asegurar_visible((int)lista.size());
     int fv = filas_visibles();
     if (lista.empty() && g_busca.empty() && !g_solo_activos)
@@ -1314,6 +1446,7 @@ static int lista_total() {
         case P_SLOT: { int n = 0; for (auto& m : mods) if (m.slots.count({g_pj_actual, g_slot_actual})) n++; return n + 1; }
         case P_EFECTOS: return (int)efectos_de(g_pj_actual).size();
         case P_PLUGINS: g_plugs = listar_plugins_todos(); return (int)g_plugs.size();
+        case P_GB: return (int)g_gb.size();
         default: return 0;
     }
 }
@@ -1367,6 +1500,14 @@ static void accion_boton(int id) {
         case BTN_LANG_ES: g_idioma = L_ES; guardar_idioma(); break;
         case BTN_LANG_EN: g_idioma = L_EN; guardar_idioma(); break;
         case BTN_SONIDO: g_sonido = !g_sonido; guardar_sonido(); if (g_sonido) tick(1500, 12); break;
+        case BTN_GB_FOTO: {
+            int mi = -1;
+            if (g_pant == P_MODS && g_sel < (int)g_lista_mods.size()) mi = g_lista_mods[g_sel];
+            else if (g_pant == P_STAGES && g_sel < (int)g_lista_stages.size()) mi = g_lista_stages[g_sel];
+            else if (g_pant == P_HUD && g_sel < (int)g_lista_hud.size()) mi = g_lista_hud[g_sel];
+            if (mi >= 0) abrir_gb(mi);
+            break;
+        }
         case BTN_UPDATE: flujo_update(); break;
         case BTN_GUARDAR: guardar_ui(); break;
         case BTN_SMASH:
@@ -1461,6 +1602,36 @@ static vector<string> envolver(TTF_Font* f, const string& s, int maxw) {
     }
     return out;
 }
+static void pant_gb() {
+    string mn = (g_gb_mod >= 0 && g_gb_mod < (int)mods.size()) ? mods[g_gb_mod].nombre : "";
+    texto(f_sml, (g_idioma == L_ES ? "Foto desde GameBanana para:" : "GameBanana image for:"), 40, Y_LISTA + 2, C_SUAVE, 0);
+    texto(f_med, recorta(f_med, mn, W - 80), 40, Y_LISTA + 26, C_TXT, 0);
+    int base = Y_LISTA + 70;
+    if (!g_gb_estado.empty()) {
+        texto(f_med, recorta(f_med, g_gb_estado, W - 80), 40, base, C_ORO, 0);
+        base += 38;
+    }
+    int fv = (Y_FOOT - 70 - base) / FILA; if (fv < 1) fv = 1;
+    if (g_sel < g_scroll) g_scroll = g_sel;
+    if (g_sel >= g_scroll + fv) g_scroll = g_sel - fv + 1;
+    if (g_scroll < 0) g_scroll = 0;
+    SDL_Rect cl{0, base, W, Y_FOOT - 70 - base}; SDL_RenderSetClipRect(ren, &cl);
+    for (int i = 0; i <= fv && g_scroll + i < (int)g_gb.size(); i++) {
+        int idx = g_scroll + i; bool sel = idx == g_sel;
+        int y = base + i * FILA - g_scroll_off;
+        if (sel) para_grad(16, y, W - 60, FILA - 4, 9, C_SEL_A, C_SEL_B);
+        else { para(16, y, W - 60, FILA - 4, 9, C_PANEL); para_borde(16, y, W - 60, FILA - 4, 9, C_BORDE); }
+        texto(f_med, recorta(f_med, g_gb[idx].nombre, W - 130), 40, y + dy_fila(f_med), sel ? C_TXT : C_SUAVE, 0);
+        hit(16, y, W - 60, FILA - 4, HK_ROW, idx);
+    }
+    SDL_RenderSetClipRect(ren, nullptr);
+    if (!g_gb_autor.empty()) {
+        texto(f_sml, (g_idioma == L_ES ? "Autor: " : "Author: ") + g_gb_autor, 40, Y_FOOT - 62, C_VERDE, 0);
+        if (!g_gb_desc.empty()) texto(f_sml, recorta(f_sml, g_gb_desc, W - 80), 40, Y_FOOT - 40, C_SUAVE, 0);
+    }
+    dibujar_footer(g_idioma == L_ES ? "A  usar esta foto      B  volver      R3  buscar otro nombre"
+                                    : "A  use this image      B  back      R3  search another name");
+}
 static void pant_changelog() {
     string tit = g_cl_solo_leer ? (g_idioma == L_ES ? "AVISO" : "NOTICE")
                                 : (g_idioma == L_ES ? "NOVEDADES " : "WHAT'S NEW ") + g_upd.tag;
@@ -1500,6 +1671,7 @@ static void render() {
         case P_SLOT: pant_slot(); break;
         case P_EFECTOS: pant_efectos(); break;
         case P_CHANGELOG: pant_changelog(); break;
+        case P_GB: pant_gb(); break;
     }
     dibujar_progreso();   // overlay de descarga/instalacion (si esta activo)
     SDL_RenderPresent(ren);
@@ -1566,7 +1738,7 @@ int main(int, char**) {
     SDL_Window* win = SDL_CreateWindow("UMC", 0, 0, W, H, 0);
     ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
     SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "1");
-    IMG_Init(IMG_INIT_JPG | IMG_INIT_PNG);
+    IMG_Init(IMG_INIT_JPG | IMG_INIT_PNG | IMG_INIT_WEBP);
     { SDL_AudioSpec want; SDL_zero(want); want.freq = 32000; want.format = AUDIO_S16SYS; want.channels = 1; want.samples = 512;
       g_audio = SDL_OpenAudioDevice(nullptr, 0, &want, nullptr, 0); if (g_audio) SDL_PauseAudioDevice(g_audio, 0); }
     g_sonido = leer_sonido();
@@ -1656,11 +1828,13 @@ int main(int, char**) {
         if (kd & HidNpadButton_ZR) { if (g_pant <= P_PLUGINS && g_tab < NTABS - 1) entrar_tab(g_tab + 1); g_dirty = true; }
         if (kd & HidNpadButton_A) {
             if (g_pant == P_CHANGELOG) { if (!g_cl_solo_leer) instalar_update_ui(); }
+            else if (g_pant == P_GB) { gb_usar(g_sel); }
             else if (total) activar_fila(g_sel);
             g_dirty = true;
         }
         if (kd & HidNpadButton_B) {
             if (g_pant == P_CHANGELOG) { g_pant = P_PLUGINS; g_upd_pend = false; g_cl_solo_leer = false; g_sel = 0; g_scroll = 0; }
+            else if (g_pant == P_GB) { g_pant = P_MODS; g_sel = 0; g_scroll = 0; }
             else if (!g_busca.empty() && (g_pant == P_PERSONAJES || g_pant == P_MODS || g_pant == P_STAGES || g_pant == P_HUD)) { g_busca.clear(); g_sel = 0; g_scroll = 0; }
             else if (g_pant == P_SLOT) { g_pant = P_CHAR; g_sel = g_slot_actual; g_scroll = 0; }
             else if (g_pant == P_CHAR) { g_pant = P_PERSONAJES; g_tab = 0; g_sel = g_pj_idx; g_scroll = 0; }
@@ -1735,6 +1909,15 @@ int main(int, char**) {
                 g_sel = 0; g_scroll = 0;
             } else if (g_pant == P_PLUGINS) {
                 flujo_update();   // buscar / instalar actualizacion
+            } else if (g_pant == P_GB) {
+                string q = pedir_texto(g_idioma == L_ES ? "Buscar en GameBanana" : "Search GameBanana",
+                                       g_gb_mod >= 0 ? mods[g_gb_mod].nombre : string());
+                if (!q.empty()) {
+                    g_gb_estado = (g_idioma == L_ES ? "Buscando en GameBanana..." : "Searching GameBanana...");
+                    g_gb.clear(); g_sel = 0; g_scroll = 0; render();
+                    g_gb = gb_buscar(q);
+                    g_gb_estado = g_gb.empty() ? (g_idioma == L_ES ? "Sin resultados." : "No results.") : "";
+                }
             }
             g_dirty = true;
         }
