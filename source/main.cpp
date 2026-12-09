@@ -279,7 +279,7 @@ enum { HK_TAB = 1, HK_ROW, HK_BTN };
 enum { BTN_GUARDAR = 1, BTN_SMASH, BTN_USER_PREV, BTN_USER_NEXT, BTN_NINTENDO, BTN_NEXTENDO, BTN_SACAR, BTN_LANG_ES, BTN_LANG_EN, BTN_UPDATE };
 
 // --- auto-actualizador ---
-static const char* VER_APP = "2.3.3";
+static const char* VER_APP = "2.3.4";
 static const string REPO_API = "https://api.github.com/repos/Jullz-ajv/Ultimate-Mod-Changer/releases/latest";
 static const string RUTA_NRO = string(ROOT) + "switch/UltimateModChanger/UltimateModChanger.nro";
 static InfoUpd g_upd;            // resultado de la ultima consulta
@@ -302,6 +302,8 @@ static int g_tab = 0;
 static Pantalla g_pant = P_PERSONAJES;
 static int g_sel = 0;
 static int g_scroll = 0;
+static int g_scroll_off = 0;        // desplazamiento fino (px) dentro de la fila superior: scroll tactil suave
+static bool g_touch_scroll = false; // true mientras se arrastra con el dedo (desactiva el reencuadre a la seleccion)
 static string g_aviso;
 static Uint32 g_aviso_t = 0;
 static bool g_solo_activos = false;
@@ -374,6 +376,8 @@ static void asegurar_visible(int n) {
     if (g_sel < 0) g_sel = 0;
     if (n > 0 && g_sel >= n) g_sel = n - 1;
     if (g_sel < 0) g_sel = 0;
+    if (g_touch_scroll) return;      // durante arrastre tactil el scroll lo maneja el dedo, no la seleccion
+    g_scroll_off = 0;                // navegacion normal: alineado a fila
     int fv = filas_visibles();
     if (g_sel < g_scroll) g_scroll = g_sel;
     if (g_sel >= g_scroll + fv) g_scroll = g_sel - fv + 1;
@@ -446,16 +450,10 @@ static void dibujar_header() {
     // "by Jullz  vX.Y.Z"
     texto(f_sml, Ts(S_BY) + "   v" + VER_APP, tx + tw + 14, 36, {0xff, 0xd9, 0xc9, 255}, 0);
 
-    // --- lado derecho (una sola fila, centrada): [Actualizar]  [ES][EN]  Perfil: Consola X ---
+    // --- lado derecho (una sola fila, centrada): [Actualizar]  Perfil: Consola X  [ES][EN] ---
     int cy0 = Y_HEADER / 2, rx = W - 20;
     int ph = 38, ppy = cy0 - ph / 2;
-    // Perfil: Consola X (lo mas a la derecha, al lado de ES/EN)
-    if (!usuarios.empty()) {
-        string pf = recorta(f_med, Ts(S_PROFILE) + usuarios[u_sel].nombre, 300);
-        texto(f_med, pf, rx, cy0 - alto_texto(f_med, pf) / 2, {0xff, 0xcf, 0xc2, 255}, 2);
-        rx -= ancho_texto(f_med, pf) + 16;
-    }
-    // pildoras ES / EN (mas grandes)
+    // pildoras ES / EN (lo mas a la derecha)
     int ppw = 56;
     for (int k = 1; k >= 0; k--) {                 // EN (derecha), luego ES
         const char* lbl = k ? "EN" : "ES";
@@ -467,7 +465,14 @@ static void dibujar_header() {
         hit(rx, ppy, ppw + 8, ph, HK_BTN, k ? BTN_LANG_EN : BTN_LANG_ES);
         rx -= 6;
     }
-    // boton Actualizar
+    // Perfil: Consola X (a la izquierda de ES/EN)
+    if (!usuarios.empty()) {
+        rx -= 12;
+        string pf = recorta(f_med, Ts(S_PROFILE) + usuarios[u_sel].nombre, 300);
+        texto(f_med, pf, rx, cy0 - alto_texto(f_med, pf) / 2, {0xff, 0xcf, 0xc2, 255}, 2);
+        rx -= ancho_texto(f_med, pf) + 16;
+    }
+    // boton Actualizar (se queda donde estaba, a la izquierda del grupo)
     rx -= 14;
     const char* ub = (g_idioma == L_ES) ? "ACTUALIZAR" : "UPDATE";
     int ubw = ancho_texto(f_tab, ub) + 28;
@@ -528,7 +533,7 @@ static void dibujar_tabs() {
 static void panel_lista() { rbox(12, Y_LISTA - 6, W - 24, Y_FOOT - Y_LISTA, 10, C_PANEL); }
 
 static void fila_fondo(int iv, int fr, bool sel) {
-    int y = Y_LISTA + iv * FILA, w = W - 44, sk = 9;
+    int y = Y_LISTA + iv * FILA - g_scroll_off, w = W - 44, sk = 9;
     if (sel) {
         sombra(20, y, w, FILA - 2, sk);
         para_grad(20, y, w, FILA - 2, sk, C_SEL_A, C_SEL_B);
@@ -569,6 +574,7 @@ static void dibujar_footer(const string& ayuda) {
     SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
     int x = 18, y = Y_FOOT + 10;
     size_t i = 0;
+    bool prev_glyph = true;                              // la 1a instruccion va con mayuscula
     while (i < ayuda.size()) {
         int sp = 0;
         while (i < ayuda.size() && ayuda[i] == ' ') { i++; sp++; }
@@ -580,32 +586,34 @@ static void dibujar_footer(const string& ayuda) {
         i = j;
         Col bc;
         int tp = tipo_boton(tok, bc);
+        // instruccion de texto que arranca justo despues de un boton: primera letra mayuscula
+        if (tp < 0 && prev_glyph && !tok.empty() && tok[0] >= 'a' && tok[0] <= 'z') tok[0] -= 32;
         int tw = ancho_texto(f_sml, tok), th = alto_texto(f_sml, tok);
         int cy = y + th / 2;
         Col blanco = {0xff, 0xff, 0xff, 255};
-        if (tp == 0) {                                   // boton de cara: circulo (ajustado a la letra)
-            int r = tw / 2 + 4, cx = x + r;
+        if (tp == 0) {                                   // boton de cara: circulo (ajustado a la letra, un pelin mas grande)
+            int r = tw / 2 + 6, cx = x + r;
             filledCircleRGBA(ren, cx, cy, r, bc.r, bc.g, bc.b, 255);
             aacircleRGBA(ren, cx, cy, r, 0, 0, 0, 255);
             texto(f_sml, tok, cx, cy - th / 2, blanco, 1);
-            x += 2 * r + 6;
+            x += 2 * r + 6; prev_glyph = true;
         } else if (tp == 1) {                            // gatillo/hombro: cuadrado
-            int pw = tw + 10, ph = th + 2, py = y - 1;
+            int pw = tw + 14, ph = th + 6, py = y - 3;
             roundedBoxRGBA(ren, x, py, x + pw, py + ph, 3, bc.r, bc.g, bc.b, 255);
             roundedRectangleRGBA(ren, x, py, x + pw, py + ph, 3, 0, 0, 0, 255);
             texto(f_sml, tok, x + pw / 2, py + (ph - th) / 2, blanco, 1);
-            x += pw + 6;
+            x += pw + 6; prev_glyph = true;
         } else if (tp == 2) {                            // click de stick: circulo con inercia
-            int r = tw / 2 + 4, cx = x + r;
+            int r = tw / 2 + 6, cx = x + r;
             filledCircleRGBA(ren, cx + 2, cy + 2, r, bc.r, bc.g, bc.b, 90);   // ghost = inercia
             filledCircleRGBA(ren, cx, cy, r, bc.r, bc.g, bc.b, 255);
             aacircleRGBA(ren, cx, cy, r, 0, 0, 0, 255);
             aacircleRGBA(ren, cx, cy, r - 3, 0xff, 0xff, 0xff, 110);          // anillo = pulsar
             texto(f_sml, tok, cx, cy - th / 2, blanco, 1);
-            x += 2 * r + 7;
+            x += 2 * r + 7; prev_glyph = true;
         } else {                                         // texto normal
             texto(f_sml, tok, x, y, C_SUAVE, 0);
-            x += tw + 4;
+            x += tw + 4; prev_glyph = false;
         }
     }
     SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
@@ -820,16 +828,20 @@ static void pant_personajes() {
     if (g_sel < 0) g_sel = 0;
     cargar_anim(n ? g_pjs_f[g_sel] : string());   // anima solo el seleccionado
     int selrow = g_sel / GCOLS, maxrow = (n + GCOLS - 1) / GCOLS;
-    if (selrow < g_scroll) g_scroll = selrow;
-    if (selrow >= g_scroll + GROWS) g_scroll = selrow - GROWS + 1;
-    if (g_scroll > maxrow - GROWS) g_scroll = maxrow - GROWS;
+    if (!g_touch_scroll) {                               // navegacion normal: sigue a la seleccion
+        g_scroll_off = 0;
+        if (selrow < g_scroll) g_scroll = selrow;
+        if (selrow >= g_scroll + GROWS) g_scroll = selrow - GROWS + 1;
+    }
+    if (g_scroll > std::max(0, maxrow - GROWS)) g_scroll = std::max(0, maxrow - GROWS);
     if (g_scroll < 0) g_scroll = 0;
-    for (int r = 0; r < GROWS; r++) for (int c = 0; c < GCOLS; c++) {
+    SDL_Rect clg{0, GY, W, Y_FOOT - 8 - GY}; SDL_RenderSetClipRect(ren, &clg);
+    for (int r = 0; r <= GROWS; r++) for (int c = 0; c < GCOLS; c++) {
         int idx = (g_scroll + r) * GCOLS + c;
         if (idx >= n) continue;
         const string& pj = g_pjs_f[idx];
         bool sel = idx == g_sel;
-        int x = GX + c * (TILE_W + GAPX), y = GY + r * (TILE_H + GAPY);
+        int x = GX + c * (TILE_W + GAPX), y = GY + r * (TILE_H + GAPY) - g_scroll_off;
         int act = 0; bool ch = false;
         for (int s = 0; s < 8; s++) {
             auto it = occ.find({pj, s});
@@ -877,6 +889,7 @@ static void pant_personajes() {
         if (sel) para_borde(x - 1, y - 1, TILE_W + 2, TILE_H + 2, GSK, mc);   // mas grueso
         hit(x, y, TILE_W + GSK, TILE_H, HK_ROW, idx);
     }
+    SDL_RenderSetClipRect(ren, nullptr);
     string pie = Ts(S_FOOT_GRID) + "   (" + FILTRO_TXT[g_filtro][g_idioma] + ")" +
                  (g_idioma == L_ES ? "   L3 fav  R3 buscar" : "   L3 fav  R3 search");
     if (!g_busca.empty()) pie += "  [" + g_busca + "]";
@@ -887,12 +900,13 @@ static void pant_mods() {
     recalcular_mods_lista();
     asegurar_visible((int)g_lista_mods.size());
     int fv = filas_visibles();
-    for (int i = 0; i < fv && g_scroll + i < (int)g_lista_mods.size(); i++) {
+    SDL_Rect cl{0, Y_LISTA, W, Y_FOOT - 8 - Y_LISTA}; SDL_RenderSetClipRect(ren, &cl);
+    for (int i = 0; i <= fv && g_scroll + i < (int)g_lista_mods.size(); i++) {
         int idx = g_scroll + i;
         int mi = g_lista_mods[idx];
         bool sel = idx == g_sel, on = marcados.count(mi), ch = en_choque(mi);
         fila_fondo(i, idx, sel);
-        int y = Y_LISTA + i * FILA;
+        int y = Y_LISTA + i * FILA - g_scroll_off;
         Col chk = ch ? C_ROJO : C_VERDE;
         rborde(37, y + 9, 22, 22, 5, on ? chk : C_BORDE);
         if (on) roundedBoxRGBA(ren, 41, y + 13, 54, y + 26, 3, chk.r, chk.g, chk.b, 255);  // relleno centrado
@@ -902,6 +916,7 @@ static void pant_mods() {
         texto(f_sml, recorta(f_sml, slots_txt(mods[mi]), 330), W - 60, y + dy_fila(f_sml), sel ? C_TXT : C_SUAVE, 2);
         hit(18, y, W - 36, FILA - 2, HK_ROW, idx);
     }
+    SDL_RenderSetClipRect(ren, nullptr);
     scrollbar((int)g_lista_mods.size());
     char info[48]; snprintf(info, sizeof info, "%zu / %zu", marcados.size(), mods.size());
     string pie = Ts(S_FOOT_MODS) + (g_solo_activos ? T(S_SHOWALL) : T(S_ONLYACTIVE)) + "      " + info +
@@ -916,12 +931,13 @@ static void pant_toggle_lista(const vector<int>& lista, int modo, int footid, in
     int fv = filas_visibles();
     if (lista.empty() && g_busca.empty() && !g_solo_activos)
         texto(f_med, T(vacioid), W / 2, Y_LISTA + 44, C_SUAVE, 1);
-    for (int i = 0; i < fv && g_scroll + i < (int)lista.size(); i++) {
+    SDL_Rect clt{0, Y_LISTA, W, Y_FOOT - 8 - Y_LISTA}; SDL_RenderSetClipRect(ren, &clt);
+    for (int i = 0; i <= fv && g_scroll + i < (int)lista.size(); i++) {
         int idx = g_scroll + i;
         int mi = lista[idx];
         bool sel = idx == g_sel, on = marcados.count(mi);
         fila_fondo(i, idx, sel);
-        int y = Y_LISTA + i * FILA;
+        int y = Y_LISTA + i * FILA - g_scroll_off;
         // checkbox
         rborde(30, y + 9, 22, 22, 5, on ? C_VERDE : C_BORDE);
         if (on) roundedBoxRGBA(ren, 34, y + 13, 47, y + 26, 3, C_VERDE.r, C_VERDE.g, C_VERDE.b, 255);
@@ -944,6 +960,7 @@ static void pant_toggle_lista(const vector<int>& lista, int modo, int footid, in
         texto(f_sml, recorta(f_sml, sub, 330), W - 60, y + dy_fila(f_sml), sel ? C_TXT : (modo == 0 ? C_CIAN : C_SUAVE), 2);
         hit(18, y, W - 36, FILA - 2, HK_ROW, idx);
     }
+    SDL_RenderSetClipRect(ren, nullptr);
     scrollbar((int)lista.size());
     char info[48]; snprintf(info, sizeof info, "%zu", lista.size());
     string pie = Ts(footid) + (g_solo_activos ? T(S_SHOWALL) : T(S_ONLYACTIVE)) + "      " + info +
@@ -957,20 +974,23 @@ static void pant_hud()    { recalcular_hud_lista();    pant_toggle_lista(g_lista
 static void pant_perfiles() {
     asegurar_visible((int)workspaces.size());
     int fv = filas_visibles();
-    for (int i = 0; i < fv && g_scroll + i < (int)workspaces.size(); i++) {
+    SDL_Rect clp{0, Y_LISTA, W, Y_FOOT - 8 - Y_LISTA}; SDL_RenderSetClipRect(ren, &clp);
+    for (int i = 0; i <= fv && g_scroll + i < (int)workspaces.size(); i++) {
         int idx = g_scroll + i;
         auto& w = workspaces[idx];
         bool sel = idx == g_sel;
         fila_fondo(i, idx, sel);
-        int y = Y_LISTA + i * FILA + 9;
+        int yf = Y_LISTA + i * FILA - g_scroll_off;
+        int y = yf + dy_fila(f_med);                 // centrado vertical (antes quedaba muy abajo)
         int cnt = (int)json_numeros(leer(usuarios[u_sel].carpeta + "/" + w.second)).size();
         texto(f_med, recorta(f_med, w.first, 420), 34, y, C_TXT, 0);
         char b[40]; snprintf(b, sizeof b, "%d %s", cnt, T(S_MODSWORD));
         texto(f_med, b, 520, y, sel ? C_TXT : C_SUAVE, 0);
         if (w.first == ws_activo) texto(f_med, T(S_LOADEDBY), 700, y, C_VERDE, 0);
         if (w.first == ws_editando) texto(f_med, T(S_EDITING), W - 60, y, C_ORO, 2);
-        hit(18, Y_LISTA + i * FILA, W - 36, FILA - 2, HK_ROW, idx);
+        hit(18, yf, W - 36, FILA - 2, HK_ROW, idx);
     }
+    SDL_RenderSetClipRect(ren, nullptr);
     scrollbar((int)workspaces.size());
     dibujar_footer(T(S_FOOT_PROFILES));
 }
@@ -1525,7 +1545,8 @@ int main(int, char**) {
         if (!revisar_plugins().empty()) avisar(g_idioma == L_ES ? "OJO: hay archivos raros en Plugins que pueden botar el juego." : "Heads up: odd files in Plugins may crash the game.");
     }
 
-    int tx0 = 0, ty0 = 0, scroll0 = 0; bool drag = false, touching = false;
+    int tx0 = 0, ty0 = 0, scroll0 = 0; long pos0 = 0; bool drag = false, touching = false;
+    (void)scroll0;
     static int rep = 0;
 
     while (appletMainLoop()) {
@@ -1659,31 +1680,42 @@ int main(int, char**) {
         HidTouchScreenState ts;
         if (hidGetTouchScreenStates(&ts, 1) && ts.count > 0) {
             int cx = ts.touches[0].x, cy = ts.touches[0].y;
-            if (!touching) { touching = true; tx0 = cx; ty0 = cy; drag = false; scroll0 = g_scroll; }
-            else if (drag || abs(cy - ty0) > 10) {
-                drag = true;
-                if (g_pant == P_PERSONAJES) {
-                    int maxrow = (total + GCOLS - 1) / GCOLS;
-                    g_scroll = scroll0 + (ty0 - cy) / ((TILE_H + GAPY) / 2);   // mas sensible al deslizar
-                    if (g_scroll < 0) g_scroll = 0;
-                    if (g_scroll > std::max(0, maxrow - GROWS)) g_scroll = std::max(0, maxrow - GROWS);
-                    // la seleccion sigue al viewport; si no, asegurar_visible devuelve el scroll
-                    int top = g_scroll * GCOLS, bot = (g_scroll + GROWS) * GCOLS - 1;
-                    if (g_sel < top) g_sel = std::min(total - 1, top);
-                    if (g_sel > bot) g_sel = std::min(total - 1, bot);
-                } else {
-                    int fv = filas_visibles();
-                    g_scroll = scroll0 + (ty0 - cy) / FILA;
-                    if (g_scroll < 0) g_scroll = 0;
-                    if (g_scroll > std::max(0, total - fv)) g_scroll = std::max(0, total - fv);
-                    if (g_sel < g_scroll) g_sel = g_scroll;
-                    if (g_sel >= g_scroll + fv) g_sel = g_scroll + fv - 1;
-                }
+            int rowH = (g_pant == P_PERSONAJES) ? (TILE_H + GAPY) : FILA;
+            if (!touching) { touching = true; tx0 = cx; ty0 = cy; drag = false;
+                             pos0 = (long)g_scroll * rowH + g_scroll_off; }
+            else if (drag || abs(cy - ty0) > 8) {
+                drag = true; g_touch_scroll = true;
+                int fv   = (g_pant == P_PERSONAJES) ? GROWS : filas_visibles();
+                int span = (g_pant == P_PERSONAJES) ? ((total + GCOLS - 1) / GCOLS) : total;
+                long maxpos = (long)std::max(0, span - fv) * rowH;
+                long pos = pos0 + (ty0 - cy);                 // 1:1 con el dedo (pixeles)
+                if (pos < 0) pos = 0;
+                if (pos > maxpos) pos = maxpos;
+                g_scroll = (int)(pos / rowH);
+                g_scroll_off = (int)(pos % rowH);
                 g_dirty = true;
             }
         } else if (touching) {
             touching = false;
-            if (!drag) {
+            if (drag) {
+                int rowH = (g_pant == P_PERSONAJES) ? (TILE_H + GAPY) : FILA;
+                if (g_scroll_off > rowH / 2) g_scroll++;       // alinear a la fila mas cercana al soltar
+                g_scroll_off = 0;
+                int fv   = (g_pant == P_PERSONAJES) ? GROWS : filas_visibles();
+                int span = (g_pant == P_PERSONAJES) ? ((total + GCOLS - 1) / GCOLS) : total;
+                if (g_scroll > std::max(0, span - fv)) g_scroll = std::max(0, span - fv);
+                if (g_scroll < 0) g_scroll = 0;
+                if (g_pant == P_PERSONAJES) {                  // la seleccion entra en lo visible
+                    int top = g_scroll * GCOLS, bot = (g_scroll + GROWS) * GCOLS - 1;
+                    if (g_sel < top) g_sel = std::min(total - 1, top);
+                    if (g_sel > bot)  g_sel = std::min(total - 1, bot);
+                } else {
+                    if (g_sel < g_scroll) g_sel = g_scroll;
+                    if (g_sel >= g_scroll + fv) g_sel = g_scroll + fv - 1;
+                }
+                g_touch_scroll = false;
+                g_dirty = true;
+            } else {
                 int tb = hit_en(tx0, ty0, HK_TAB), bt = hit_en(tx0, ty0, HK_BTN), rw = hit_en(tx0, ty0, HK_ROW);
                 if (tb >= 0 && g_pant <= P_PLUGINS) entrar_tab(tb);
                 else if (bt >= 0) accion_boton(bt);
