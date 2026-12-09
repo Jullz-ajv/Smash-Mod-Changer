@@ -288,7 +288,7 @@ enum { HK_TAB = 1, HK_ROW, HK_BTN };
 enum { BTN_GUARDAR = 1, BTN_SMASH, BTN_USER_PREV, BTN_USER_NEXT, BTN_NINTENDO, BTN_NEXTENDO, BTN_SACAR, BTN_LANG_ES, BTN_LANG_EN, BTN_UPDATE, BTN_SONIDO, BTN_GB_FOTO };
 
 // --- auto-actualizador ---
-static const char* VER_APP = "2.3.9";
+static const char* VER_APP = "2.4.0";
 static const string REPO_API = "https://api.github.com/repos/Jullz-ajv/Ultimate-Mod-Changer/releases/latest";
 static const string RUTA_NRO = string(ROOT) + "switch/UltimateModChanger/UltimateModChanger.nro";
 static InfoUpd g_upd;            // resultado de la ultima consulta
@@ -492,10 +492,15 @@ static void abrir_gb(int mod_idx) {
     g_gb_mod = mod_idx;
     g_gb_autor.clear(); g_gb_desc.clear();
     g_pant = P_GB; g_sel = 0; g_scroll = 0;
+    // teclado editable pre-rellenado con el nombre del mod (los nombres de la consola
+    // suelen venir "sucios"; asi puedes ajustar la busqueda antes de buscar)
+    string q = pedir_texto(g_idioma == L_ES ? "Buscar foto en GameBanana (puedes editarlo)"
+                                            : "Search image on GameBanana (editable)", mods[mod_idx].nombre);
+    if (q.empty()) q = mods[mod_idx].nombre;
     g_gb_estado = (g_idioma == L_ES ? "Buscando en GameBanana..." : "Searching GameBanana...");
     g_gb.clear();
     render();   // muestra "Buscando..." antes de la llamada bloqueante
-    g_gb = gb_buscar(mods[mod_idx].nombre);
+    g_gb = gb_buscar(q);
     g_gb_estado = g_gb.empty()
         ? (g_idioma == L_ES ? "Sin resultados. R3 para buscar otro nombre." : "No results. R3 to search another name.")
         : "";
@@ -1068,7 +1073,12 @@ static void pant_personajes() {
 }
 
 static void boton_foto_gb() {   // pastilla tocable para traer la foto del mod seleccionado desde GameBanana
-    int w = 154, h = 38, x = W - 16 - w, y = Y_TABS;
+    // se ubica a la IZQUIERDA de los botones Guardar/Abrir (misma cuenta que dibujar_tabs) para no chocar
+    int bx = W - 16;
+    bx -= (ancho_texto(f_tab, T(S_OPEN)) + 30) + SK;   // boton Abrir
+    bx -= 10;
+    bx -= (ancho_texto(f_tab, T(S_SAVE)) + 30) + SK;   // boton Guardar
+    int h = 38, y = Y_TABS, w = 150, x = bx - 12 - w;
     para_grad(x, y, w, h, 10, C_ORO, C_ORO2);
     para_borde(x, y, w, h, 10, {0, 0, 0, 120});
     texto(f_tab, g_idioma == L_ES ? "FOTO GB" : "GB IMAGE", x + (w + 10) / 2,

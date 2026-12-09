@@ -43,8 +43,10 @@ This tool makes all of that visual:
 - Toggle any mod on/off, with a **warning when two clash** on the same slot.
 - Save different **mod profiles** and switch between them in one click.
 - Detect plugins that crash the game and pull them out.
+- Search (by name) and **sort** the lists; **mod preview image**, and fetch it from **GameBanana** (editable search).
 - On the PC version too: move a mod to another slot, keep **one single slot** of a mod that ships
-  several, and tidy up your whole mod library.
+  several, tidy up your whole mod library, **download a mod from a GameBanana link**, find **duplicates**
+  in your base, and get a **per-character report**.
 
 ---
 

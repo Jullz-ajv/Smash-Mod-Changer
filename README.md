@@ -43,8 +43,10 @@ Esta herramienta te deja hacer todo eso de forma visual:
 - Prender / apagar cualquier mod, con **aviso cuando dos chocan** en el mismo slot.
 - Guardar distintos **perfiles de mods** y cambiar entre ellos en un clic.
 - Detectar plugins que botan el juego y sacarlos.
+- Buscar (por nombre) y **ordenar** las listas; **foto previa de cada mod**, y traerla desde **GameBanana** (con búsqueda editable).
 - En la versión de PC, además: mover un mod de slot, dejar **un solo slot** de un mod que trae
-  varios, y ordenar toda tu base de mods.
+  varios, ordenar toda tu base de mods, **bajar un mod por link de GameBanana**, buscar **duplicados**
+  en la base y sacar un **reporte por personaje**.
 
 ---
 
