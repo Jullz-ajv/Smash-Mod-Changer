@@ -10,6 +10,9 @@
 #include <SDL2/SDL_image.h>
 #include <SDL2/SDL2_gfxPrimitives.h>
 #include <cmath>
+#include <thread>
+#include <atomic>
+#include <mutex>
 
 // ------------------------------------------------------------------ tema (igual al PC)
 struct Col { Uint8 r, g, b, a; };
@@ -435,6 +438,13 @@ static vector<GBItem> g_gb;        // resultados actuales
 static int g_gb_mod = -1;          // indice de 'mods' al que le asignamos foto
 static string g_gb_estado;         // mensaje de estado en pantalla
 static string g_gb_autor, g_gb_desc;
+// --- busqueda asincrona (para que el spinner gire sin congelar la UI) ---
+static std::atomic<bool> g_gb_buscando{false};   // hay un hilo buscando
+static std::atomic<bool> g_gb_listo{false};      // el hilo termino y dejo resultados por consumir
+static std::mutex g_gb_mtx;                       // protege g_gb_tmp / g_gb_err_tmp / g_gb_q
+static vector<GBItem> g_gb_tmp;                   // resultado del hilo
+static string g_gb_err_tmp;                       // error de red del hilo
+static string g_gb_q;                             // consulta en curso (para el mensaje final)
 
 static string url_encode(const string& s) {
     static const char* h = "0123456789ABCDEF";
@@ -526,6 +536,25 @@ static vector<GBItem> gb_buscar(const string& q) {
     }
     return out;
 }
+// lanza la busqueda en un hilo aparte: la UI sigue viva y el spinner gira.
+// El hilo solo escribe en g_gb_tmp/g_gb_err_tmp bajo mutex y marca g_gb_listo al final.
+static void gb_lanzar_busqueda(const string& q) {
+    if (g_gb_buscando) return;                 // ya hay una en curso
+    g_gb.clear(); g_red_err.clear();
+    { std::lock_guard<std::mutex> lk(g_gb_mtx); g_gb_q = q; g_gb_tmp.clear(); g_gb_err_tmp.clear(); }
+    g_gb_estado = (g_idioma == L_ES ? "Buscando en GameBanana..." : "Searching GameBanana...");
+    g_gb_listo = false; g_gb_buscando = true;
+    std::thread([q]() {
+        vector<GBItem> r = gb_buscar(q);   // sin excepciones (el proyecto compila con -fno-exceptions)
+        {
+            std::lock_guard<std::mutex> lk(g_gb_mtx);
+            g_gb_tmp = std::move(r);
+            g_gb_err_tmp = g_red_err;           // gb_buscar deja el error aqui
+        }
+        g_gb_listo = true;
+        g_gb_buscando = false;
+    }).detach();
+}
 // url de la 1a imagen + autor + descripcion corta de un mod
 static bool gb_detalle(long id, string& img_url, string& autor, string& desc) {
     string url = "https://gamebanana.com/apiv11/Mod/" + std::to_string(id) +
@@ -559,14 +588,7 @@ static void abrir_gb(int mod_idx) {
     string q = pedir_texto(g_idioma == L_ES ? "Buscar foto en GameBanana (puedes editarlo)"
                                             : "Search image on GameBanana (editable)", gb_limpiar_nombre(mods[mod_idx].nombre));
     if (q.empty()) q = gb_limpiar_nombre(mods[mod_idx].nombre);
-    g_gb_estado = (g_idioma == L_ES ? "Buscando en GameBanana..." : "Searching GameBanana...");
-    g_gb.clear(); g_red_err.clear();
-    render();   // muestra "Buscando..." antes de la llamada bloqueante
-    g_gb = gb_buscar(q);
-    if (!g_gb.empty()) g_gb_estado = "";
-    else if (!g_red_err.empty()) g_gb_estado = (g_idioma == L_ES ? "Error de red: " : "Network error: ") + g_red_err;
-    else g_gb_estado = (g_idioma == L_ES ? "Sin resultados para \"" + q + "\". R3 para editar el nombre."
-                                         : "No results for \"" + q + "\". R3 to edit the name.");
+    gb_lanzar_busqueda(q);   // busca en un hilo; el spinner gira mientras tanto
 }
 static void gb_usar(int k) {
     if (k < 0 || k >= (int)g_gb.size() || g_gb_mod < 0) return;
@@ -1089,9 +1111,11 @@ static void pant_personajes() {
         }
         int pa_h = TILE_H - NAMEBAR;            // zona de retrato
         if (sel) {
-            glow(x, y, TILE_W, TILE_H, GSK, C_SELF);
-            Uint32 se = SDL_GetTicks() - g_sel_t;          // selector dorado que "aterriza" sobre el tile
-            if (se < 180) {
+            Uint32 se = SDL_GetTicks() - g_sel_t;          // pop al seleccionar/activar
+            double pop = se < 160 ? (1.0 - se / 160.0) : 0.0;   // 1 -> 0
+            int gi = (int)(6 * pop);                        // el glow "rebota" un poco mas grande y se asienta
+            glow(x - gi, y - gi, TILE_W + 2 * gi, TILE_H + 2 * gi, GSK, C_SELF);
+            if (se < 180) {                                 // contorno dorado que aterriza sobre el tile
                 double p = se / 180.0; int a = (int)(210 * (1.0 - p)); int gw = (int)(7 * (1.0 - p));
                 para_borde(x - gw, y - gw, TILE_W + 2 * gw, TILE_H + 2 * gw, GSK, Col{C_ORO.r, C_ORO.g, C_ORO.b, (Uint8)a});
             }
@@ -1693,6 +1717,17 @@ static void pant_gb() {
         texto(f_med, recorta(f_med, g_gb_estado, W - 80), 40, base, C_ORO, 0);
         base += 38;
     }
+    if (g_gb_buscando) {   // spinner dorado girando mientras el hilo busca
+        int cx = W / 2, cy = (base + (Y_FOOT - 70)) / 2, rad = 30;
+        double a0 = fmod(SDL_GetTicks() * 0.36, 360.0);
+        for (int r = rad - 2; r <= rad + 2; r++) {         // anillo tenue de fondo
+            aacircleRGBA(ren, cx, cy, r, C_ORO.r, C_ORO.g, C_ORO.b, 36);
+        }
+        for (int r = rad - 2; r <= rad + 2; r++) {         // arco brillante que rota
+            arcRGBA(ren, cx, cy, r, (int)a0, (int)a0 + 110, C_ORO.r, C_ORO.g, C_ORO.b, 255);
+        }
+        // la lista esta vacia durante la busqueda; el footer se sigue dibujando abajo
+    }
     int fv = (Y_FOOT - 70 - base) / FILA; if (fv < 1) fv = 1;
     if (g_sel < g_scroll) g_scroll = g_sel;
     if (g_sel >= g_scroll + fv) g_scroll = g_sel - fv + 1;
@@ -1925,6 +1960,18 @@ int main(int argc, char** argv) {
         u64 kh = padGetButtons(&pad);
         if (kd) g_rest = false;    // cualquier boton fisico retoma el encuadre normal tras un scroll tactil
 
+        // consumir el resultado de la busqueda asincrona de GameBanana (si el hilo termino)
+        if (g_gb_listo.exchange(false)) {
+            string q;
+            { std::lock_guard<std::mutex> lk(g_gb_mtx); g_gb = std::move(g_gb_tmp); g_red_err = g_gb_err_tmp; q = g_gb_q; }
+            if (!g_gb.empty()) g_gb_estado = "";
+            else if (!g_red_err.empty()) g_gb_estado = (g_idioma == L_ES ? "Error de red: " : "Network error: ") + g_red_err;
+            else g_gb_estado = (g_idioma == L_ES ? "Sin resultados para \"" + q + "\". R3 para editar el nombre."
+                                                 : "No results for \"" + q + "\". R3 to edit the name.");
+            g_sel = 0; g_scroll = 0; g_dirty = true;
+        }
+        if (g_gb_buscando) g_dirty = true;   // anima el spinner mientras busca
+
         if (!datos_ok) {
             fondo_pantalla(); dibujar_header();
             texto(f_med, T(S_NOCONFIG1), 40, 200, C_TXT, 0);
@@ -2067,17 +2114,10 @@ int main(int argc, char** argv) {
                 g_sel = 0; g_scroll = 0;
             } else if (g_pant == P_PLUGINS) {
                 flujo_update();   // buscar / instalar actualizacion
-            } else if (g_pant == P_GB) {
+            } else if (g_pant == P_GB && !g_gb_buscando) {
                 string q = pedir_texto(g_idioma == L_ES ? "Buscar en GameBanana" : "Search GameBanana",
                                        g_gb_mod >= 0 ? gb_limpiar_nombre(mods[g_gb_mod].nombre) : string());
-                if (!q.empty()) {
-                    g_gb_estado = (g_idioma == L_ES ? "Buscando en GameBanana..." : "Searching GameBanana...");
-                    g_gb.clear(); g_red_err.clear(); g_sel = 0; g_scroll = 0; render();
-                    g_gb = gb_buscar(q);
-                    if (!g_gb.empty()) g_gb_estado = "";
-                    else if (!g_red_err.empty()) g_gb_estado = (g_idioma == L_ES ? "Error de red: " : "Network error: ") + g_red_err;
-                    else g_gb_estado = (g_idioma == L_ES ? "Sin resultados para \"" + q + "\"." : "No results for \"" + q + "\".");
-                }
+                if (!q.empty()) { g_sel = 0; g_scroll = 0; gb_lanzar_busqueda(q); }   // busca en hilo (spinner)
             }
             g_dirty = true;
         }
