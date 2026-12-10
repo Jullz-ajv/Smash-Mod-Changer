@@ -12,7 +12,7 @@ include $(DEVKITPRO)/libnx/switch_rules
 
 APP_TITLE	:=	Ultimate Mod Changer
 APP_AUTHOR	:=	Jullz
-APP_VERSION	:=	3.0.0
+APP_VERSION	:=	3.1.0
 
 TARGET		:=	UltimateModChanger
 BUILD		:=	build
