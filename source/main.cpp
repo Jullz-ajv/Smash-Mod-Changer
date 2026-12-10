@@ -1776,6 +1776,12 @@ static void render() {
     dibujar_header();
     dibujar_status();
     dibujar_tabs();
+    // transicion al cambiar de pantalla: el contenido entra deslizandose desde la derecha
+    Uint32 te = SDL_GetTicks() - g_trans_t;
+    int sldx = 0;
+    if (te < 210) { double p = te / 210.0; p = 1.0 - (1.0 - p) * (1.0 - p); sldx = (int)(32 * (1.0 - p) + 0.5); }
+    SDL_Rect vp{sldx, 0, W, H};
+    if (sldx) SDL_RenderSetViewport(ren, &vp);
     if (g_pant != P_PLUGINS && g_pant != P_PERSONAJES) panel_lista();
     switch (g_pant) {
         case P_PERSONAJES: pant_personajes(); break;
@@ -1790,6 +1796,7 @@ static void render() {
         case P_CHANGELOG: pant_changelog(); break;
         case P_GB: pant_gb(); break;
     }
+    if (sldx) SDL_RenderSetViewport(ren, nullptr);
     dibujar_progreso();   // overlay de descarga/instalacion (si esta activo)
     Uint32 dt = SDL_GetTicks() - g_trans_t;   // fundido rapido al cambiar de pantalla
     if (dt < 180) {
@@ -2239,7 +2246,7 @@ int main(int argc, char** argv) {
             }
             sel_ant = g_sel; pant_ant = g_pant;
         }
-        if (SDL_GetTicks() - g_trans_t < 180 || SDL_GetTicks() - g_sel_t < 200) g_dirty = true;  // redibuja durante fundido / animacion de seleccion
+        if (SDL_GetTicks() - g_trans_t < 230 || SDL_GetTicks() - g_sel_t < 200) g_dirty = true;  // redibuja durante transicion/seleccion
         if (g_pant != P_PERSONAJES) asegurar_visible(total);   // la grilla maneja su propio scroll por filas (no mezclar con el indice lineal)
         else { if (g_sel < 0) g_sel = 0; if (total && g_sel >= total) g_sel = total - 1; }  // solo acota la seleccion
         bool animando = (g_pant == P_PERSONAJES && g_anim_fr.size() >= 2);

@@ -3,6 +3,15 @@
 Gestor de mods de Super Smash Bros. Ultimate (ARCropolis), para Switch (`.nro`) y PC (`.exe`).
 Formato: versión más reciente arriba. Nunca borra nada (lo que sobra va a `_REVISAR_Y_BORRAR`).
 
+## v3.1.0
+**Switch**
+- **GameBanana con spinner**: la búsqueda ahora corre en segundo plano, así que el spinner gira sin congelar la pantalla.
+- **Pop al activar**: el personaje seleccionado "rebota" al elegirlo.
+- **Transición de pantalla**: el contenido entra deslizándose al cambiar de pestaña.
+
+**PC**
+- Navegación lateral (sidebar), logo de Switch y número de versión en el encabezado.
+
 ## v3.0.0 — Rediseño
 Identidad visual unificada entre Switch y PC: mismo ADN (rojo Smash / dorado / oscuro) con componentes modernos.
 
