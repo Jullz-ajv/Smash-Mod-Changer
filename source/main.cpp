@@ -545,8 +545,7 @@ static void gb_lanzar_busqueda(const string& q) {
     g_gb_estado = (g_idioma == L_ES ? "Buscando en GameBanana..." : "Searching GameBanana...");
     g_gb_listo = false; g_gb_buscando = true;
     std::thread([q]() {
-        vector<GBItem> r;
-        try { r = gb_buscar(q); } catch (...) {}
+        vector<GBItem> r = gb_buscar(q);   // sin excepciones (el proyecto compila con -fno-exceptions)
         {
             std::lock_guard<std::mutex> lk(g_gb_mtx);
             g_gb_tmp = std::move(r);
