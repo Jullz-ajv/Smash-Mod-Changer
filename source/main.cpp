@@ -322,6 +322,7 @@ static double g_posf = 0;           // posicion de scroll en pixeles con sub-pix
 static bool   g_rest = false;       // reposo tras scroll tactil: no re-encajar a fila hasta que haya navegacion
 static Uint32 g_last_ms = 0;        // ultimo instante medido, para fisica por tiempo real (fluidez pareja a cualquier fps)
 static Uint32 g_sel_t = 0;          // instante del ultimo cambio de seleccion (para animar el marcador)
+static double g_ul_x = -1, g_ul_w = 0;   // subrayado dorado deslizante de las pestanas (posicion animada)
 static Uint32 g_trans_t = 0;        // momento del ultimo cambio de pantalla (para el fundido)
 static int g_fling_pant = -1;       // pantalla donde empezo el arrastre/inercia (para no "colarse" a otra)
 
@@ -724,26 +725,26 @@ static void dibujar_status() {}   // integrado en el header
 static const int SK = 14;   // inclinacion comun
 static void dibujar_tabs() {
     int x = 16, HT = 38;
+    int tgt_x = 24, tgt_w = 40;                 // destino del subrayado (pestana activa)
     for (int i = 0; i < NTABS; i++) {
         const char* lab = T(S_TAB1 + i);
-        int tw = ancho_texto(f_tab, lab) + 34;
+        int lw = ancho_texto(f_tab, lab);
+        int tw = lw + 34;                        // mismo ancho/hit que antes (no rompe el touch)
         bool act = (g_pant <= P_PLUGINS) ? (g_tab == i) : (i == 0);
-        if (act) {
-            glow(x, Y_TABS, tw, HT, SK, C_SELF);
-            para_grad(x, Y_TABS, tw, HT, SK, C_SELF, C_SEL_B);
-            texto(f_tab, lab, x + SK + 14, Y_TABS + 6, C_TXT, 0);
-            // subrayado dorado alineado con el borde inferior del tab (va de x a x+tw, no mas alla)
-            SDL_SetRenderDrawColor(ren, C_ORO.r, C_ORO.g, C_ORO.b, 255);
-            SDL_RenderDrawLine(ren, x + 8, Y_TABS + HT - 2, x + tw - 6, Y_TABS + HT - 2);
-            SDL_RenderDrawLine(ren, x + 8, Y_TABS + HT - 1, x + tw - 6, Y_TABS + HT - 1);
-        } else {
-            para(x, Y_TABS, tw, HT, SK, C_PANEL);
-            para_borde(x, Y_TABS, tw, HT, SK, C_BORDE);
-            texto(f_tab, lab, x + SK + 14, Y_TABS + 6, C_SUAVE, 0);
-        }
+        int lx = x + SK + 14;
+        texto(f_tab, lab, lx, Y_TABS + 6, act ? C_TXT : C_SUAVE, 0);
+        if (act) { tgt_x = lx; tgt_w = lw; }
         hit(x, Y_TABS, tw + SK, HT, HK_TAB, i);
         x += tw + SK + 8;
     }
+    // subrayado dorado que se desliza suave hacia la pestana activa (estilo iOS/demo)
+    if (g_ul_x < 0) { g_ul_x = tgt_x; g_ul_w = tgt_w; }
+    g_ul_x += (tgt_x - g_ul_x) * 0.35;          // se desliza durante el fundido de cambio de pestana (180ms)
+    g_ul_w += (tgt_w - g_ul_w) * 0.35;
+    int ux = (int)(g_ul_x + 0.5), uw = (int)(g_ul_w + 0.5), uy = Y_TABS + HT - 3;
+    SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
+    roundedBoxRGBA(ren, ux - 2, uy - 1, ux + uw + 2, uy + 3, 2, C_ORO.r, C_ORO.g, C_ORO.b, 70);  // glow
+    roundedBoxRGBA(ren, ux, uy, ux + uw, uy + 2, 1, C_ORO.r, C_ORO.g, C_ORO.b, 255);             // linea
     int bx = W - 16;
     const char* b2 = T(S_OPEN);
     int w2 = ancho_texto(f_tab, b2) + 30;

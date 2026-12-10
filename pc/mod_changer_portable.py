@@ -109,17 +109,18 @@ ETIQUETA_CARPETA = {
 
 
 # ---------------------------------------------------------------- tema visual (estilo Smash)
-C_FONDO = "#120b0e"
-C_PANEL = "#1c171c"
-C_CAMPO = "#241c22"
-C_BORDE = "#3a333a"
-C_HOVER = "#2a2027"
-C_FILA_PAR = "#20191f"
-C_SEL = "#e0332b"
-C_TEXTO = "#f4f5f8"
-C_SUAVE = "#908a92"
-C_ROJO = "#e0332b"
-C_ORO = "#f7c34a"
+# Paleta v3.0.0 (identidad compartida con Switch): oscuro cálido + rojo Smash + dorado refinado
+C_FONDO = "#0f0a0c"
+C_PANEL = "#1b1016"
+C_CAMPO = "#241820"
+C_BORDE = "#3a2730"
+C_HOVER = "#2c1f28"
+C_FILA_PAR = "#1e141b"
+C_SEL = "#e2392b"
+C_TEXTO = "#f4ebee"
+C_SUAVE = "#a8929c"
+C_ROJO = "#e2392b"
+C_ORO = "#ecc063"
 C_VERDE_FILA = "#1d3a2a"
 C_ROJO_FILA = "#4b1f24"
 C_AMARILLO_FILA = "#4a3f16"
@@ -127,7 +128,7 @@ C_HEADER = "#9e201b"
 FUENTE = "Segoe UI"
 FUENTE_TITULO = "Bebas Neue"   # se registra en runtime; si falla, cae a Segoe UI
 TAM = 10
-VERSION_APP = "2.4.6"
+VERSION_APP = "3.0.0"
 REPO_API = "https://api.github.com/repos/Jullz-ajv/Ultimate-Mod-Changer/releases/latest"
 
 
@@ -1407,9 +1408,9 @@ class Gestor(tk.Tk):
         r = self.px(9)
         lado_img = 2 * r + self.px(6)
         for estilo, fondo, hover, presion, texto, borde, borde_h in (
-                ("TButton", "#323a58", "#414b72", "#262c44", "#ffffff", "#56608a", "#7a86b8"),
+                ("TButton", C_CAMPO, C_HOVER, "#171017", C_TEXTO, C_BORDE, C_ORO),
                 ("Rojo.TButton", C_ROJO, "#f0463f", "#a4221e", "#ffffff", C_ROJO, "#ff7a73"),
-                ("Oro.TButton", C_ORO, "#ffc94f", "#c9921f", "#1a1a1a", C_ORO, "#ffe08a")):
+                ("Oro.TButton", C_ORO, "#f6d079", "#cf9f43", "#1a120f", C_ORO, "#ffe6a6")):
             nombre = estilo.replace(".TButton", "").replace("TButton", "Base")
             normal = imagen_redondeada(self, lado_img, lado_img, r, fondo, borde, C_FONDO)
             activo = imagen_redondeada(self, lado_img, lado_img, r, hover, borde_h, C_FONDO)
@@ -1480,12 +1481,12 @@ class Gestor(tk.Tk):
         # barra de scroll delgada, sin flechas
         st.layout("Vertical.TScrollbar", [("Vertical.Scrollbar.trough", {"sticky": "ns", "children": [
             ("Vertical.Scrollbar.thumb", {"expand": "1", "sticky": "nswe"})]})])
-        st.configure("Vertical.TScrollbar", background="#3a4058", troughcolor=C_PANEL,
-                     bordercolor=C_PANEL, lightcolor="#3a4058", darkcolor="#3a4058",
+        st.configure("Vertical.TScrollbar", background="#4a3844", troughcolor=C_PANEL,
+                     bordercolor=C_PANEL, lightcolor="#4a3844", darkcolor="#4a3844",
                      arrowsize=self.px(10), width=self.px(10), gripcount=0, relief="flat")
-        st.map("Vertical.TScrollbar", background=[("pressed", C_ROJO), ("active", "#525a78")],
-               lightcolor=[("pressed", C_ROJO), ("active", "#525a78")],
-               darkcolor=[("pressed", C_ROJO), ("active", "#525a78")])
+        st.map("Vertical.TScrollbar", background=[("pressed", C_ORO), ("active", "#6a5260")],
+               lightcolor=[("pressed", C_ORO), ("active", "#6a5260")],
+               darkcolor=[("pressed", C_ORO), ("active", "#6a5260")])
         st.configure("TSeparator", background=C_BORDE)
 
     def _suavizar_tree(self, tree, zebra=True):

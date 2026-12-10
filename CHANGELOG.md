@@ -3,6 +3,16 @@
 Gestor de mods de Super Smash Bros. Ultimate (ARCropolis), para Switch (`.nro`) y PC (`.exe`).
 Formato: versión más reciente arriba. Nunca borra nada (lo que sobra va a `_REVISAR_Y_BORRAR`).
 
+## v3.0.0 — Rediseño
+Identidad visual unificada entre Switch y PC: mismo ADN (rojo Smash / dorado / oscuro) con componentes modernos.
+
+**PC**
+- **Re-tema completo**: paleta refinada y coherente con la de Switch; se eliminó el azul marino que tenían los botones y la barra de scroll (rompía la identidad).
+- Dorado más suave y elegante, botones primarios dorados / destructivos rojos / secundarios "fantasma" oscuros con borde dorado al pasar el mouse.
+
+**Switch**
+- **Encabezado modernizado**: pestañas limpias (solo texto) con un **subrayado dorado que se desliza** suave hacia la pestaña activa, en vez de bloques pesados.
+
 ## v2.4.6
 **Switch**
 - **Touch sin "tirón" al soltar**: el arrastre sigue al dedo 1:1 y fluido, pero al levantar rápido ya casi no sale disparado (antes era muy sensible). Se detiene prácticamente donde lo dejas.
