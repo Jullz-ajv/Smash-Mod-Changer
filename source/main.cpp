@@ -72,8 +72,8 @@ static const char* STR[S_COUNT][2] = {
                    "A  open      Y  random      X  filter      ZL/ZR  tabs      L/R  user      +  save"},
     /*FOOT_CHAR*/ {"A  elegir mod / efectos      Y  dejar original      B  volver",
                    "A  pick mod / effects      Y  keep original      B  back"},
-    /*FOOT_SLOT*/ {"A  poner este      Y  dejarlo SOLO en este slot      B  volver",
-                   "A  set this      Y  keep it ONLY on this slot      B  back"},
+    /*FOOT_SLOT*/ {"A  poner      Y  solo este slot      X  cambiar de slot      B  volver",
+                   "A  set      Y  only this slot      X  change slot      B  back"},
     /*FOOT_EFFECTS*/ {"A  prender/apagar efecto      B  volver", "A  toggle effect      B  back"},
     /*FOOT_PROFILES*/{"A  editar      Y  editar y cargar en Smash      X  restaurar respaldo      B  volver",
                       "A  edit      Y  edit and load in Smash      X  restore backup      B  back"},
@@ -1536,6 +1536,38 @@ static void dejar_un_slot_ui() {
     avisar(g_idioma == L_ES ? (string("Cree '") + copia + "' solo en " + cs + ". Guarda para aplicar.") : (string("Created '") + copia + "' only on " + cs + ". Save to apply."));
     g_pant = P_CHAR; g_sel = g_slot_actual; g_scroll = 0;
 }
+// Mover la skin del slot actual a OTRO slot: crea una copia renombrada (reversible, no borra el original).
+static void cambiar_slot_ui() {
+    bool es = (g_idioma == L_ES);
+    if (g_sel <= 0 || g_sel - 1 >= (int)g_cands.size()) { avisar(es ? "X: elige una skin de la lista (no 'original')." : "X: pick a skin (not 'original')."); return; }
+    int mi = g_cands[g_sel - 1];
+    string origen = mods[mi].nombre;
+    string resp = pedir_texto(es ? "Mover la skin a que slot (0-7)" : "Move the skin to which slot (0-7)", "");
+    if (resp.empty()) return;
+    int to = atoi(resp.c_str());
+    if (to < 0 || to > 255) { avisar(es ? "Slot invalido (usa 0-7)." : "Invalid slot (use 0-7)."); return; }
+    if (to == g_slot_actual) { avisar(es ? "La skin ya esta en ese slot." : "The skin is already on that slot."); return; }
+    std::set<string> activos_nom;
+    for (int i : marcados) if (i >= 0 && i < (int)mods.size()) activos_nom.insert(mods[i].nombre);
+    string copia = crear_mod_cambia_slot(origen, g_slot_actual, to);
+    if (copia.empty()) { avisar(es ? "No pude crear la copia en el nuevo slot." : "Could not create the copy on the new slot."); return; }
+    cargar_mods(nullptr);
+    limpiar_previews();
+    recalcular_pjs();
+    marcados.clear();
+    for (size_t i = 0; i < mods.size(); i++) if (activos_nom.count(mods[i].nombre)) marcados.insert((int)i);
+    int ci = -1;
+    for (size_t i = 0; i < mods.size(); i++) if (mods[i].nombre == copia) { ci = (int)i; break; }
+    if (ci >= 0) {
+        for (size_t i = 0; i < mods.size(); i++)
+            if ((int)i != ci && mods[i].slots.count({g_pj_actual, to})) marcados.erase((int)i);  // quita conflictos del slot destino
+        marcados.insert(ci);
+        cambios = true;
+    }
+    char cs[6]; snprintf(cs, sizeof cs, "C%02d", to);
+    avisar(es ? (string("Cree '") + copia + "' en " + cs + ". Guarda para aplicar.") : (string("Created '") + copia + "' on " + cs + ". Save to apply."));
+    g_slot_actual = to; g_pant = P_CHAR; g_sel = to; g_scroll = 0;
+}
 
 static void entrar_tab(int i) { g_tab = i; g_sel = 0; g_scroll = 0; g_pant = (Pantalla)i; }
 
@@ -2073,6 +2105,8 @@ int main(int argc, char** argv) {
                     cambios = true;
                     avisar(g_idioma == L_ES ? "Choque resuelto: dejé 1 skin." : "Clash resolved: kept 1 skin.");
                 }
+            } else if (g_pant == P_SLOT) {   // mover esta skin a otro slot
+                cambiar_slot_ui();
             }
             g_dirty = true;
         }
