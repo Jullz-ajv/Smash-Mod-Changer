@@ -3,6 +3,11 @@
 Gestor de mods de Super Smash Bros. Ultimate (ARCropolis), para Switch (`.nro`) y PC (`.exe`).
 Formato: versión más reciente arriba. Nunca borra nada (lo que sobra va a `_REVISAR_Y_BORRAR`).
 
+## v3.1.2
+**Switch**
+- **Línea de carga**: al cambiar una skin de slot y al dejar una skin en 1 solo slot ahora aparece un spinner mientras se copian los archivos (ya no se congela la pantalla).
+- **Cambiar de slot más directo**: al mover una skin a otro slot, la copia nueva queda **activada** y la skin de origen **desactivada** automáticamente, sin tener que apagarla a mano después.
+
 ## v3.1.1
 **Switch**
 - **Arreglado**: "cambiar una skin de slot" fallaba ("no pude cambiar esta skin de slot"). Causa: el nombre de la copia usaba un carácter ilegal para la SD. Corregido.
