@@ -128,7 +128,7 @@ C_HEADER = "#9e201b"
 FUENTE = "Segoe UI"
 FUENTE_TITULO = "Bebas Neue"   # se registra en runtime; si falla, cae a Segoe UI
 TAM = 10
-VERSION_APP = "3.1.3"
+VERSION_APP = "3.1.4"
 REPO_API = "https://api.github.com/repos/Jullz-ajv/Ultimate-Mod-Changer/releases/latest"
 
 

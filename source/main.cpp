@@ -302,6 +302,7 @@ static bool g_upd_pend = false;  // hay update bajado para instalar (segundo toq
 static void render();            // (definida mas abajo)
 static void flujo_update();      // (definida mas abajo)
 static string pedir_texto(const char* guia, const string& ini);   // (definida mas abajo)
+static void prog_carga(int done, int total);   // repinta la barra de progreso (definida mas abajo)
 static void hit(int x, int y, int w, int h, int kind, int data) { g_hits.push_back({{x, y, w, h}, kind, data}); }
 static int hit_en(int px, int py, int kind) {
     for (int i = (int)g_hits.size() - 1; i >= 0; i--)
@@ -363,9 +364,11 @@ static vector<int> g_cands;
 static bool g_pick_dest = false;   // overlay: elegir slot destino al "cambiar de slot"
 static int  g_pick_mi   = -1;      // mod seleccionado para mover
 static int  g_pick_slot = 0;       // slot destino resaltado (0..7)
-// --- operacion de copia de slot (SINCRONA, con pantalla de carga) ---
+// --- operacion de copia de slot (SINCRONA, con barra de carga en tiempo real) ---
 static bool g_cargando = false;   // mostrando overlay de carga
 static int  g_op_tipo  = 0;       // 1=cambiar slot, 2=dejar 1 slot (solo para el texto)
+static int  g_carga_hechos = 0, g_carga_total = 0;   // progreso (archivos)
+static Uint32 g_carga_ult = 0;    // throttle de repintado
 static vector<Problema> g_plug;
 static vector<Plug2> g_plugs;   // todos los plugins (activos + desactivados)
 
@@ -1526,9 +1529,12 @@ static void ejecutar_op_slot(int tipo, const string& origen, int from, int to) {
     std::set<string> activos;
     for (int i : marcados) if (i >= 0 && i < (int)mods.size()) activos.insert(mods[i].nombre);
     g_op_tipo = tipo; g_cargando = true;
-    render();   // muestra el overlay de carga ANTES de la copia (bloqueante)
+    g_carga_hechos = 0; g_carga_total = 0; g_carga_ult = 0;
+    render();   // overlay inicial ("preparando...")
+    g_prog_cb = prog_carga;   // la copia repinta la barra en tiempo real
     string copia = (tipo == 1) ? crear_mod_cambia_slot(origen, from, to)
                                : crear_mod_un_slot(origen, from);
+    g_prog_cb = nullptr;
     g_cargando = false;
     if (copia.empty()) {
         avisar(tipo == 1 ? (es ? "No pude crear la copia en el nuevo slot." : "Could not create the copy on the new slot.")
@@ -1846,17 +1852,38 @@ static void dibujar_cargando() {
     SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
     SDL_SetRenderDrawColor(ren, 0, 0, 0, 175);
     SDL_Rect full{0, 0, W, H}; SDL_RenderFillRect(ren, &full);
-    int pw = 580, ph = 220, px = (W - pw) / 2, py = (H - ph) / 2;
+    int pw = 620, ph = 210, px = (W - pw) / 2, py = (H - ph) / 2;
     sombra(px, py, pw, ph, 16);
     para_grad(px, py, pw, ph, 16, C_PANEL, C_PAR);
     para_borde(px, py, pw, ph, 16, C_ORO);
-    int cx = W / 2, cy = py + 88, rad = 30;
-    double a0 = fmod(SDL_GetTicks() * 0.36, 360.0);
-    for (int r = rad - 2; r <= rad + 2; r++) aacircleRGBA(ren, cx, cy, r, C_ORO.r, C_ORO.g, C_ORO.b, 36);
-    for (int r = rad - 2; r <= rad + 2; r++) arcRGBA(ren, cx, cy, r, (int)a0, (int)a0 + 110, C_ORO.r, C_ORO.g, C_ORO.b, 255);
     const char* t = (g_op_tipo == 1) ? (es ? "Cambiando la skin de slot..." : "Changing the skin's slot...")
                                       : (es ? "Dejando la skin en 1 slot..." : "Keeping the skin on 1 slot...");
-    texto(f_med, t, cx, py + 150, C_TXT, 1);
+    texto(f_med, t, W / 2, py + 44, C_TXT, 1);
+    // barra de progreso en tiempo real
+    int bx = px + 40, by = py + 104, bw = pw - 80, bh = 30;
+    para(bx, by, bw, bh, 8, {0x0d, 0x08, 0x0a, 255});
+    double f = (g_carga_total > 0) ? (double)g_carga_hechos / g_carga_total : 0.0;
+    if (f < 0) f = 0; if (f > 1) f = 1;
+    int fill = (int)(bw * f);
+    if (fill > 0) para(bx, by, fill, bh, 8, C_ORO);
+    para_borde(bx, by, bw, bh, 8, C_BORDE);
+    char pct[80];
+    if (g_carga_total > 0) snprintf(pct, sizeof pct, "%d%%   (%d / %d %s)", (int)(f * 100 + 0.5), g_carga_hechos, g_carga_total, es ? "archivos" : "files");
+    else snprintf(pct, sizeof pct, "%s", es ? "preparando..." : "preparing...");
+    texto(f_sml, pct, W / 2, by + bh + 14, C_SUAVE, 1);
+}
+
+// Callback de progreso: pinta un frame liviano (fondo + barra) tras cada archivo copiado.
+// Es sincrono (mismo hilo que la copia), asi que no hay acceso concurrente a la SD.
+static void prog_carga(int done, int total) {
+    g_carga_hechos = done; g_carga_total = total;
+    Uint32 now = SDL_GetTicks();
+    if (done < total && now - g_carga_ult < 33) return;   // ~30 fps (pero el ultimo archivo siempre pinta)
+    g_carga_ult = now;
+    fondo_pantalla();
+    dibujar_header();
+    dibujar_cargando();
+    SDL_RenderPresent(ren);
 }
 
 static void render() {
