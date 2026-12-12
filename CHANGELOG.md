@@ -3,6 +3,10 @@
 Gestor de mods de Super Smash Bros. Ultimate (ARCropolis), para Switch (`.nro`) y PC (`.exe`).
 Formato: versión más reciente arriba. Nunca borra nada (lo que sobra va a `_REVISAR_Y_BORRAR`).
 
+## v3.1.3
+**Switch**
+- **Arreglado el crash** al cambiar una skin de slot (pantalla negra / cierre). Causa: la copia corría en un hilo en segundo plano y chocaba con el acceso a la SD del hilo principal. Ahora la copia es sincrónica y segura; la pantalla de carga se muestra igual.
+
 ## v3.1.2
 **Switch**
 - **Línea de carga**: al cambiar una skin de slot y al dejar una skin en 1 solo slot ahora aparece un spinner mientras se copian los archivos (ya no se congela la pantalla).

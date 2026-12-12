@@ -363,14 +363,9 @@ static vector<int> g_cands;
 static bool g_pick_dest = false;   // overlay: elegir slot destino al "cambiar de slot"
 static int  g_pick_mi   = -1;      // mod seleccionado para mover
 static int  g_pick_slot = 0;       // slot destino resaltado (0..7)
-// --- operacion de copia de slot en segundo plano (linea de carga) ---
-static std::atomic<bool> g_op_activo{false};   // hay una copia en curso
-static std::atomic<bool> g_op_listo{false};    // el hilo termino, falta aplicar
-static std::mutex g_op_mtx;
-static std::string g_op_res;                   // nombre de la copia creada ("" si fallo)
-static int g_op_tipo = 0, g_op_from = 0, g_op_to = 0;   // 1=cambiar slot, 2=dejar 1 slot
-static std::string g_op_origen;                // skin de origen
-static std::set<string> g_op_activos;          // activos (por nombre) antes de la op
+// --- operacion de copia de slot (SINCRONA, con pantalla de carga) ---
+static bool g_cargando = false;   // mostrando overlay de carga
+static int  g_op_tipo  = 0;       // 1=cambiar slot, 2=dejar 1 slot (solo para el texto)
 static vector<Problema> g_plug;
 static vector<Plug2> g_plugs;   // todos los plugins (activos + desactivados)
 
@@ -1519,32 +1514,22 @@ static void elegir_mod_slot(int idx) {
     cambios = true;
     g_pant = P_CHAR; g_sel = g_slot_actual; g_scroll = 0;
 }
-// ---- Operaciones de slot en segundo plano (con linea de carga) ----
-// Lanza en un hilo la copia de archivos (crear_mod_*) para no congelar la UI.
-// tipo 1 = cambiar de slot (from->to) ; tipo 2 = dejar 1 solo slot (keep = from)
-static void lanzar_op_slot(int tipo, const string& origen, int from, int to) {
-    if (g_op_activo) return;
-    g_op_tipo = tipo; g_op_origen = origen; g_op_from = from; g_op_to = to;
-    g_op_activos.clear();
-    for (int i : marcados) if (i >= 0 && i < (int)mods.size()) g_op_activos.insert(mods[i].nombre);
-    { std::lock_guard<std::mutex> lk(g_op_mtx); g_op_res.clear(); }
-    g_op_listo = false; g_op_activo = true;
-    std::thread([tipo, origen, from, to]() {
-        string r = (tipo == 1) ? crear_mod_cambia_slot(origen, from, to)
-                               : crear_mod_un_slot(origen, from);
-        { std::lock_guard<std::mutex> lk(g_op_mtx); g_op_res = r; }
-        g_op_activo = false;   // baja actividad primero
-        g_op_listo  = true;    // luego avisa que hay resultado
-    }).detach();
-}
+static void render();   // fwd (ya declarada mas arriba, se usa aqui para pintar el overlay)
 
-// Aplica (en el hilo principal) el resultado: recarga, ENCIENDE la copia nueva y
-// APAGA la skin de origen (para no tener que desactivarla a mano).
-static void aplicar_op_slot(const string& copia) {
+// ---- Operacion de copia de slot (SINCRONA) con pantalla de carga ----
+// Pinta el overlay de carga, copia los archivos (sin hilos: evita el acceso
+// concurrente a la SD que crasheaba), y luego ENCIENDE la copia nueva y APAGA
+// la skin de origen. tipo 1 = cambiar slot (from->to) ; tipo 2 = dejar 1 slot (keep=from).
+static void ejecutar_op_slot(int tipo, const string& origen, int from, int to) {
     bool es = (g_idioma == L_ES);
-    int tipo = g_op_tipo, from = g_op_from, to = g_op_to;
     int destino = (tipo == 1) ? to : from;
-    string origen = g_op_origen;
+    std::set<string> activos;
+    for (int i : marcados) if (i >= 0 && i < (int)mods.size()) activos.insert(mods[i].nombre);
+    g_op_tipo = tipo; g_cargando = true;
+    render();   // muestra el overlay de carga ANTES de la copia (bloqueante)
+    string copia = (tipo == 1) ? crear_mod_cambia_slot(origen, from, to)
+                               : crear_mod_un_slot(origen, from);
+    g_cargando = false;
     if (copia.empty()) {
         avisar(tipo == 1 ? (es ? "No pude crear la copia en el nuevo slot." : "Could not create the copy on the new slot.")
                          : (es ? "No pude crear la copia de 1 slot." : "Could not create the single-slot copy."));
@@ -1555,13 +1540,13 @@ static void aplicar_op_slot(const string& copia) {
     recalcular_pjs();
     marcados.clear();
     for (size_t i = 0; i < mods.size(); i++)   // reactiva lo que estaba, MENOS la skin de origen
-        if (g_op_activos.count(mods[i].nombre) && mods[i].nombre != origen) marcados.insert((int)i);
+        if (activos.count(mods[i].nombre) && mods[i].nombre != origen) marcados.insert((int)i);
     int ci = -1;
     for (size_t i = 0; i < mods.size(); i++) if (mods[i].nombre == copia) { ci = (int)i; break; }
     if (ci >= 0) {
         for (size_t i = 0; i < mods.size(); i++)
             if ((int)i != ci && (mods[i].nombre == origen || mods[i].slots.count({g_pj_actual, destino})))
-                marcados.erase((int)i);   // apaga la fuente y cualquier conflicto del slot destino
+                marcados.erase((int)i);   // apaga la fuente y conflictos del slot destino
         marcados.insert(ci);              // enciende la copia nueva
         cambios = true;
     }
@@ -1576,7 +1561,7 @@ static void dejar_un_slot_ui() {
     if (g_sel <= 0 || g_sel - 1 >= (int)g_cands.size()) { avisar(g_idioma == L_ES ? "Y: elige un mod de la lista (no 'original')." : "Y: pick a mod from the list (not 'original')."); return; }
     int mi = g_cands[g_sel - 1];
     if (mods[mi].slots.size() <= 1) { avisar(g_idioma == L_ES ? "Ese mod ya trae un solo slot." : "That mod already has a single slot."); return; }
-    lanzar_op_slot(2, mods[mi].nombre, g_slot_actual, g_slot_actual);
+    ejecutar_op_slot(2, mods[mi].nombre, g_slot_actual, g_slot_actual);
 }
 
 // Mover la skin del slot actual a OTRO slot (reversible, no borra el original).
@@ -1911,7 +1896,7 @@ static void render() {
         SDL_RenderFillRect(ren, &full);
     }
     if (g_pick_dest) dibujar_pick_slot();   // selector de slot destino (encima de todo)
-    if (g_op_activo) dibujar_cargando();    // linea de carga mientras copia
+    if (g_cargando) dibujar_cargando();     // pantalla de carga mientras copia
     SDL_RenderPresent(ren);
 }
 
@@ -2084,17 +2069,6 @@ int main(int argc, char** argv) {
             g_sel = 0; g_scroll = 0; g_dirty = true;
         }
 
-        if (g_op_listo.exchange(false)) {   // la copia en hilo termino: aplicar en el hilo principal
-            string r; { std::lock_guard<std::mutex> lk(g_op_mtx); r = g_op_res; }
-            aplicar_op_slot(r);
-            g_dirty = true;
-        }
-        if (g_op_activo) {   // copiando: muestra la linea de carga y traga la entrada
-            render();
-            svcSleepThread(16000000ULL);
-            continue;
-        }
-
         if (g_pick_dest) {   // selector de slot destino abierto: consume la entrada aqui
             bool es = (g_idioma == L_ES);
             if (kd & HidNpadButton_AnyLeft)  { g_pick_slot = (g_pick_slot + 7) % 8; g_dirty = true; }
@@ -2107,7 +2081,7 @@ int main(int argc, char** argv) {
                 else {
                     int to = g_pick_slot; g_pick_dest = false;
                     if (g_pick_mi >= 0 && g_pick_mi < (int)mods.size())
-                        lanzar_op_slot(1, mods[g_pick_mi].nombre, g_slot_actual, to);
+                        ejecutar_op_slot(1, mods[g_pick_mi].nombre, g_slot_actual, to);
                 }
                 g_dirty = true;
             }
