@@ -3,6 +3,21 @@
 Gestor de mods de Super Smash Bros. Ultimate (ARCropolis), para Switch (`.nro`) y PC (`.exe`).
 Formato: versión más reciente arriba. Nunca borra nada (lo que sobra va a `_REVISAR_Y_BORRAR`).
 
+## v3.1.1
+**Switch**
+- **Arreglado**: "cambiar una skin de slot" fallaba ("no pude cambiar esta skin de slot"). Causa: el nombre de la copia usaba un carácter ilegal para la SD. Corregido.
+- **Selector de slot visual**: al cambiar de slot (botón **X**) ya no hay que escribir el número; ahora eliges el destino en una grilla C00–C07 que marca cuál está libre, ocupado o es el actual.
+
+## v3.1.0
+**Switch**
+- **GameBanana con spinner**: la búsqueda ahora corre en segundo plano, así que el spinner gira sin congelar la pantalla.
+- **Pop al activar**: el personaje seleccionado "rebota" al elegirlo.
+- **Transición de pantalla**: el contenido entra deslizándose al cambiar de pestaña.
+- **Cambiar una skin de slot** (botón **X** dentro de la pantalla del slot): mueve la skin elegida a otro slot (0–7). Crea una **copia** con la skin ya renombrada (carpetas, archivos y `config.json` ajustados de `cXX` a `cYY`); el original queda intacto para que puedas revertir desactivándola.
+
+**PC**
+- Navegación lateral (sidebar), logo de Switch y número de versión en el encabezado.
+
 ## v3.0.0 — Rediseño
 Identidad visual unificada entre Switch y PC: mismo ADN (rojo Smash / dorado / oscuro) con componentes modernos.
 

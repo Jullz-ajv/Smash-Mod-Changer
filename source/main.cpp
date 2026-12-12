@@ -10,6 +10,9 @@
 #include <SDL2/SDL_image.h>
 #include <SDL2/SDL2_gfxPrimitives.h>
 #include <cmath>
+#include <thread>
+#include <atomic>
+#include <mutex>
 
 // ------------------------------------------------------------------ tema (igual al PC)
 struct Col { Uint8 r, g, b, a; };
@@ -69,8 +72,8 @@ static const char* STR[S_COUNT][2] = {
                    "A  open      Y  random      X  filter      ZL/ZR  tabs      L/R  user      +  save"},
     /*FOOT_CHAR*/ {"A  elegir mod / efectos      Y  dejar original      B  volver",
                    "A  pick mod / effects      Y  keep original      B  back"},
-    /*FOOT_SLOT*/ {"A  poner este      Y  dejarlo SOLO en este slot      B  volver",
-                   "A  set this      Y  keep it ONLY on this slot      B  back"},
+    /*FOOT_SLOT*/ {"A  poner      Y  solo este slot      X  cambiar de slot      B  volver",
+                   "A  set      Y  only this slot      X  change slot      B  back"},
     /*FOOT_EFFECTS*/ {"A  prender/apagar efecto      B  volver", "A  toggle effect      B  back"},
     /*FOOT_PROFILES*/{"A  editar      Y  editar y cargar en Smash      X  restaurar respaldo      B  volver",
                       "A  edit      Y  edit and load in Smash      X  restore backup      B  back"},
@@ -357,6 +360,9 @@ static int g_slot_actual = 0;
 static vector<string> g_pjs;
 static vector<int> g_lista_mods;
 static vector<int> g_cands;
+static bool g_pick_dest = false;   // overlay: elegir slot destino al "cambiar de slot"
+static int  g_pick_mi   = -1;      // mod seleccionado para mover
+static int  g_pick_slot = 0;       // slot destino resaltado (0..7)
 static vector<Problema> g_plug;
 static vector<Plug2> g_plugs;   // todos los plugins (activos + desactivados)
 
@@ -435,6 +441,13 @@ static vector<GBItem> g_gb;        // resultados actuales
 static int g_gb_mod = -1;          // indice de 'mods' al que le asignamos foto
 static string g_gb_estado;         // mensaje de estado en pantalla
 static string g_gb_autor, g_gb_desc;
+// --- busqueda asincrona (para que el spinner gire sin congelar la UI) ---
+static std::atomic<bool> g_gb_buscando{false};   // hay un hilo buscando
+static std::atomic<bool> g_gb_listo{false};      // el hilo termino y dejo resultados por consumir
+static std::mutex g_gb_mtx;                       // protege g_gb_tmp / g_gb_err_tmp / g_gb_q
+static vector<GBItem> g_gb_tmp;                   // resultado del hilo
+static string g_gb_err_tmp;                       // error de red del hilo
+static string g_gb_q;                             // consulta en curso (para el mensaje final)
 
 static string url_encode(const string& s) {
     static const char* h = "0123456789ABCDEF";
@@ -526,6 +539,25 @@ static vector<GBItem> gb_buscar(const string& q) {
     }
     return out;
 }
+// lanza la busqueda en un hilo aparte: la UI sigue viva y el spinner gira.
+// El hilo solo escribe en g_gb_tmp/g_gb_err_tmp bajo mutex y marca g_gb_listo al final.
+static void gb_lanzar_busqueda(const string& q) {
+    if (g_gb_buscando) return;                 // ya hay una en curso
+    g_gb.clear(); g_red_err.clear();
+    { std::lock_guard<std::mutex> lk(g_gb_mtx); g_gb_q = q; g_gb_tmp.clear(); g_gb_err_tmp.clear(); }
+    g_gb_estado = (g_idioma == L_ES ? "Buscando en GameBanana..." : "Searching GameBanana...");
+    g_gb_listo = false; g_gb_buscando = true;
+    std::thread([q]() {
+        vector<GBItem> r = gb_buscar(q);   // sin excepciones (el proyecto compila con -fno-exceptions)
+        {
+            std::lock_guard<std::mutex> lk(g_gb_mtx);
+            g_gb_tmp = std::move(r);
+            g_gb_err_tmp = g_red_err;           // gb_buscar deja el error aqui
+        }
+        g_gb_listo = true;
+        g_gb_buscando = false;
+    }).detach();
+}
 // url de la 1a imagen + autor + descripcion corta de un mod
 static bool gb_detalle(long id, string& img_url, string& autor, string& desc) {
     string url = "https://gamebanana.com/apiv11/Mod/" + std::to_string(id) +
@@ -559,14 +591,7 @@ static void abrir_gb(int mod_idx) {
     string q = pedir_texto(g_idioma == L_ES ? "Buscar foto en GameBanana (puedes editarlo)"
                                             : "Search image on GameBanana (editable)", gb_limpiar_nombre(mods[mod_idx].nombre));
     if (q.empty()) q = gb_limpiar_nombre(mods[mod_idx].nombre);
-    g_gb_estado = (g_idioma == L_ES ? "Buscando en GameBanana..." : "Searching GameBanana...");
-    g_gb.clear(); g_red_err.clear();
-    render();   // muestra "Buscando..." antes de la llamada bloqueante
-    g_gb = gb_buscar(q);
-    if (!g_gb.empty()) g_gb_estado = "";
-    else if (!g_red_err.empty()) g_gb_estado = (g_idioma == L_ES ? "Error de red: " : "Network error: ") + g_red_err;
-    else g_gb_estado = (g_idioma == L_ES ? "Sin resultados para \"" + q + "\". R3 para editar el nombre."
-                                         : "No results for \"" + q + "\". R3 to edit the name.");
+    gb_lanzar_busqueda(q);   // busca en un hilo; el spinner gira mientras tanto
 }
 static void gb_usar(int k) {
     if (k < 0 || k >= (int)g_gb.size() || g_gb_mod < 0) return;
@@ -1089,9 +1114,11 @@ static void pant_personajes() {
         }
         int pa_h = TILE_H - NAMEBAR;            // zona de retrato
         if (sel) {
-            glow(x, y, TILE_W, TILE_H, GSK, C_SELF);
-            Uint32 se = SDL_GetTicks() - g_sel_t;          // selector dorado que "aterriza" sobre el tile
-            if (se < 180) {
+            Uint32 se = SDL_GetTicks() - g_sel_t;          // pop al seleccionar/activar
+            double pop = se < 160 ? (1.0 - se / 160.0) : 0.0;   // 1 -> 0
+            int gi = (int)(6 * pop);                        // el glow "rebota" un poco mas grande y se asienta
+            glow(x - gi, y - gi, TILE_W + 2 * gi, TILE_H + 2 * gi, GSK, C_SELF);
+            if (se < 180) {                                 // contorno dorado que aterriza sobre el tile
                 double p = se / 180.0; int a = (int)(210 * (1.0 - p)); int gw = (int)(7 * (1.0 - p));
                 para_borde(x - gw, y - gw, TILE_W + 2 * gw, TILE_H + 2 * gw, GSK, Col{C_ORO.r, C_ORO.g, C_ORO.b, (Uint8)a});
             }
@@ -1512,6 +1539,47 @@ static void dejar_un_slot_ui() {
     avisar(g_idioma == L_ES ? (string("Cree '") + copia + "' solo en " + cs + ". Guarda para aplicar.") : (string("Created '") + copia + "' only on " + cs + ". Save to apply."));
     g_pant = P_CHAR; g_sel = g_slot_actual; g_scroll = 0;
 }
+// Mover la skin del slot actual a OTRO slot: crea una copia renombrada (reversible, no borra el original).
+// Abre el selector visual de slot destino (C00..C07) para la skin seleccionada.
+static void cambiar_slot_abrir() {
+    bool es = (g_idioma == L_ES);
+    if (g_sel <= 0 || g_sel - 1 >= (int)g_cands.size()) { avisar(es ? "X: elige una skin de la lista (no 'original')." : "X: pick a skin (not 'original')."); return; }
+    g_pick_mi = g_cands[g_sel - 1];
+    // slot destino por defecto: el primer slot libre distinto al actual; si no hay, el siguiente
+    auto occ = ocupacion();
+    g_pick_slot = (g_slot_actual + 1) % 8;
+    for (int s = 0; s < 8; s++) if (s != g_slot_actual && occ[{g_pj_actual, s}].empty()) { g_pick_slot = s; break; }
+    g_pick_dest = true;
+    g_dirty = true;
+}
+
+// Crea la copia de la skin g_pick_mi movida del slot actual a 'to' y la deja lista.
+static void cambiar_slot_confirmar(int to) {
+    bool es = (g_idioma == L_ES);
+    int mi = g_pick_mi;
+    if (mi < 0 || mi >= (int)mods.size()) return;
+    string origen = mods[mi].nombre;
+    std::set<string> activos_nom;
+    for (int i : marcados) if (i >= 0 && i < (int)mods.size()) activos_nom.insert(mods[i].nombre);
+    string copia = crear_mod_cambia_slot(origen, g_slot_actual, to);
+    if (copia.empty()) { avisar(es ? "No pude crear la copia en el nuevo slot." : "Could not create the copy on the new slot."); return; }
+    cargar_mods(nullptr);
+    limpiar_previews();
+    recalcular_pjs();
+    marcados.clear();
+    for (size_t i = 0; i < mods.size(); i++) if (activos_nom.count(mods[i].nombre)) marcados.insert((int)i);
+    int ci = -1;
+    for (size_t i = 0; i < mods.size(); i++) if (mods[i].nombre == copia) { ci = (int)i; break; }
+    if (ci >= 0) {
+        for (size_t i = 0; i < mods.size(); i++)
+            if ((int)i != ci && mods[i].slots.count({g_pj_actual, to})) marcados.erase((int)i);  // quita conflictos del slot destino
+        marcados.insert(ci);
+        cambios = true;
+    }
+    char cs[6]; snprintf(cs, sizeof cs, "C%02d", to);
+    avisar(es ? (string("Cree '") + copia + "' en " + cs + ". Guarda para aplicar.") : (string("Created '") + copia + "' on " + cs + ". Save to apply."));
+    g_slot_actual = to; g_pant = P_CHAR; g_sel = to; g_scroll = 0;
+}
 
 static void entrar_tab(int i) { g_tab = i; g_sel = 0; g_scroll = 0; g_pant = (Pantalla)i; }
 
@@ -1693,6 +1761,17 @@ static void pant_gb() {
         texto(f_med, recorta(f_med, g_gb_estado, W - 80), 40, base, C_ORO, 0);
         base += 38;
     }
+    if (g_gb_buscando) {   // spinner dorado girando mientras el hilo busca
+        int cx = W / 2, cy = (base + (Y_FOOT - 70)) / 2, rad = 30;
+        double a0 = fmod(SDL_GetTicks() * 0.36, 360.0);
+        for (int r = rad - 2; r <= rad + 2; r++) {         // anillo tenue de fondo
+            aacircleRGBA(ren, cx, cy, r, C_ORO.r, C_ORO.g, C_ORO.b, 36);
+        }
+        for (int r = rad - 2; r <= rad + 2; r++) {         // arco brillante que rota
+            arcRGBA(ren, cx, cy, r, (int)a0, (int)a0 + 110, C_ORO.r, C_ORO.g, C_ORO.b, 255);
+        }
+        // la lista esta vacia durante la busqueda; el footer se sigue dibujando abajo
+    }
     int fv = (Y_FOOT - 70 - base) / FILA; if (fv < 1) fv = 1;
     if (g_sel < g_scroll) g_scroll = g_sel;
     if (g_sel >= g_scroll + fv) g_scroll = g_sel - fv + 1;
@@ -1735,12 +1814,48 @@ static void pant_changelog() {
                                         : "A  download & install      B  cancel      (arrows: scroll)");
 }
 
+// Overlay modal para elegir el slot destino al cambiar una skin de slot.
+static void dibujar_pick_slot() {
+    bool es = (g_idioma == L_ES);
+    SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
+    SDL_SetRenderDrawColor(ren, 0, 0, 0, 175);
+    SDL_Rect full{0, 0, W, H}; SDL_RenderFillRect(ren, &full);
+    int pw = 824, ph = 320, px = (W - pw) / 2, py = (H - ph) / 2;
+    sombra(px, py, pw, ph, 16);
+    para_grad(px, py, pw, ph, 16, C_PANEL, C_PAR);
+    para_borde(px, py, pw, ph, 16, C_ORO);
+    string nom = (g_pick_mi >= 0 && g_pick_mi < (int)mods.size()) ? mods[g_pick_mi].nombre : string();
+    texto(f_med, es ? "Mover la skin a que slot:" : "Move the skin to which slot:", px + 30, py + 24, C_ORO, 0);
+    texto(f_sml, recorta(f_sml, nom, pw - 60), px + 30, py + 62, C_SUAVE, 0);
+    auto occ = ocupacion();
+    int cw = 182, ch = 72, gap = 16, gx = px + 30, gy = py + 104;
+    for (int s = 0; s < 8; s++) {
+        int col = s % 4, row = s / 4;
+        int x = gx + col * (cw + gap), y = gy + row * (ch + gap);
+        bool sel = s == g_pick_slot, actual = s == g_slot_actual, ocupado = !occ[{g_pj_actual, s}].empty();
+        if (sel) { sombra(x, y, cw, ch, 10); para_grad(x, y, cw, ch, 10, C_SEL_A, C_SEL_B); para_borde(x, y, cw, ch, 10, C_ORO); }
+        else para(x, y, cw, ch, 10, ocupado ? C_PAR : C_PANEL);
+        char cc[8]; snprintf(cc, sizeof cc, "C%02d", s);
+        texto(f_med, cc, x + cw / 2, y + 12, C_TXT, 1);
+        const char* et = actual ? (es ? "actual" : "current") : (ocupado ? (es ? "ocupado" : "taken") : (es ? "libre" : "free"));
+        texto(f_sml, et, x + cw / 2, y + 44, actual ? C_ORO : (ocupado ? C_SUAVE : C_VERDE), 1);
+    }
+    texto(f_sml, es ? "A  elegir       B  cancelar       (flechas / stick para moverte)"
+                    : "A  choose       B  cancel       (d-pad / stick to move)", px + 30, py + ph - 34, C_SUAVE, 0);
+}
+
 static void render() {
     g_hits.clear();
     fondo_pantalla();
     dibujar_header();
     dibujar_status();
     dibujar_tabs();
+    // transicion al cambiar de pantalla: el contenido entra deslizandose desde la derecha
+    Uint32 te = SDL_GetTicks() - g_trans_t;
+    int sldx = 0;
+    if (te < 210) { double p = te / 210.0; p = 1.0 - (1.0 - p) * (1.0 - p); sldx = (int)(32 * (1.0 - p) + 0.5); }
+    SDL_Rect vp{sldx, 0, W, H};
+    if (sldx) SDL_RenderSetViewport(ren, &vp);
     if (g_pant != P_PLUGINS && g_pant != P_PERSONAJES) panel_lista();
     switch (g_pant) {
         case P_PERSONAJES: pant_personajes(); break;
@@ -1755,6 +1870,7 @@ static void render() {
         case P_CHANGELOG: pant_changelog(); break;
         case P_GB: pant_gb(); break;
     }
+    if (sldx) SDL_RenderSetViewport(ren, nullptr);
     dibujar_progreso();   // overlay de descarga/instalacion (si esta activo)
     Uint32 dt = SDL_GetTicks() - g_trans_t;   // fundido rapido al cambiar de pantalla
     if (dt < 180) {
@@ -1764,6 +1880,7 @@ static void render() {
         SDL_Rect full{0, 0, W, H};
         SDL_RenderFillRect(ren, &full);
     }
+    if (g_pick_dest) dibujar_pick_slot();   // selector de slot destino (encima de todo)
     SDL_RenderPresent(ren);
 }
 
@@ -1925,6 +2042,36 @@ int main(int argc, char** argv) {
         u64 kh = padGetButtons(&pad);
         if (kd) g_rest = false;    // cualquier boton fisico retoma el encuadre normal tras un scroll tactil
 
+        // consumir el resultado de la busqueda asincrona de GameBanana (si el hilo termino)
+        if (g_gb_listo.exchange(false)) {
+            string q;
+            { std::lock_guard<std::mutex> lk(g_gb_mtx); g_gb = std::move(g_gb_tmp); g_red_err = g_gb_err_tmp; q = g_gb_q; }
+            if (!g_gb.empty()) g_gb_estado = "";
+            else if (!g_red_err.empty()) g_gb_estado = (g_idioma == L_ES ? "Error de red: " : "Network error: ") + g_red_err;
+            else g_gb_estado = (g_idioma == L_ES ? "Sin resultados para \"" + q + "\". R3 para editar el nombre."
+                                                 : "No results for \"" + q + "\". R3 to edit the name.");
+            g_sel = 0; g_scroll = 0; g_dirty = true;
+        }
+
+        if (g_pick_dest) {   // selector de slot destino abierto: consume la entrada aqui
+            bool es = (g_idioma == L_ES);
+            if (kd & HidNpadButton_AnyLeft)  { g_pick_slot = (g_pick_slot + 7) % 8; g_dirty = true; }
+            if (kd & HidNpadButton_AnyRight) { g_pick_slot = (g_pick_slot + 1) % 8; g_dirty = true; }
+            if (kd & HidNpadButton_AnyUp)    { g_pick_slot = (g_pick_slot + 4) % 8; g_dirty = true; }
+            if (kd & HidNpadButton_AnyDown)  { g_pick_slot = (g_pick_slot + 4) % 8; g_dirty = true; }
+            if (kd & HidNpadButton_B) { g_pick_dest = false; g_dirty = true; }
+            if (kd & HidNpadButton_A) {
+                if (g_pick_slot == g_slot_actual) avisar(es ? "La skin ya esta en ese slot." : "The skin is already on that slot.");
+                else { g_pick_dest = false; cambiar_slot_confirmar(g_pick_slot); }
+                g_dirty = true;
+            }
+            if (g_dirty) { render(); g_dirty = false; }
+            svcSleepThread(16000000ULL);
+            continue;
+        }
+
+        if (g_gb_buscando) g_dirty = true;   // anima el spinner mientras busca
+
         if (!datos_ok) {
             fondo_pantalla(); dibujar_header();
             texto(f_med, T(S_NOCONFIG1), 40, 200, C_TXT, 0);
@@ -2019,6 +2166,8 @@ int main(int argc, char** argv) {
                     cambios = true;
                     avisar(g_idioma == L_ES ? "Choque resuelto: dejé 1 skin." : "Clash resolved: kept 1 skin.");
                 }
+            } else if (g_pant == P_SLOT) {   // mover esta skin a otro slot
+                cambiar_slot_abrir();
             }
             g_dirty = true;
         }
@@ -2067,17 +2216,10 @@ int main(int argc, char** argv) {
                 g_sel = 0; g_scroll = 0;
             } else if (g_pant == P_PLUGINS) {
                 flujo_update();   // buscar / instalar actualizacion
-            } else if (g_pant == P_GB) {
+            } else if (g_pant == P_GB && !g_gb_buscando) {
                 string q = pedir_texto(g_idioma == L_ES ? "Buscar en GameBanana" : "Search GameBanana",
                                        g_gb_mod >= 0 ? gb_limpiar_nombre(mods[g_gb_mod].nombre) : string());
-                if (!q.empty()) {
-                    g_gb_estado = (g_idioma == L_ES ? "Buscando en GameBanana..." : "Searching GameBanana...");
-                    g_gb.clear(); g_red_err.clear(); g_sel = 0; g_scroll = 0; render();
-                    g_gb = gb_buscar(q);
-                    if (!g_gb.empty()) g_gb_estado = "";
-                    else if (!g_red_err.empty()) g_gb_estado = (g_idioma == L_ES ? "Error de red: " : "Network error: ") + g_red_err;
-                    else g_gb_estado = (g_idioma == L_ES ? "Sin resultados para \"" + q + "\"." : "No results for \"" + q + "\".");
-                }
+                if (!q.empty()) { g_sel = 0; g_scroll = 0; gb_lanzar_busqueda(q); }   // busca en hilo (spinner)
             }
             g_dirty = true;
         }
@@ -2199,7 +2341,7 @@ int main(int argc, char** argv) {
             }
             sel_ant = g_sel; pant_ant = g_pant;
         }
-        if (SDL_GetTicks() - g_trans_t < 180 || SDL_GetTicks() - g_sel_t < 200) g_dirty = true;  // redibuja durante fundido / animacion de seleccion
+        if (SDL_GetTicks() - g_trans_t < 230 || SDL_GetTicks() - g_sel_t < 200) g_dirty = true;  // redibuja durante transicion/seleccion
         if (g_pant != P_PERSONAJES) asegurar_visible(total);   // la grilla maneja su propio scroll por filas (no mezclar con el indice lineal)
         else { if (g_sel < 0) g_sel = 0; if (total && g_sel >= total) g_sel = total - 1; }  // solo acota la seleccion
         bool animando = (g_pant == P_PERSONAJES && g_anim_fr.size() >= 2);

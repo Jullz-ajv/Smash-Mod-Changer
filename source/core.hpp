@@ -464,6 +464,72 @@ static string crear_mod_un_slot(const string& mod, int keep) {
     return n > 0 ? nombre : string();
 }
 
+// ------------------------------------------------------------------ "cambiar de slot"
+// Reemplaza los tokens de slot (cNN == from) por 'to' en un texto (ruta/nombre o blob de config).
+static string reemplaza_cNN(const string& t, int from, int to) {
+    char rep[8]; snprintf(rep, sizeof rep, "%02d", to);
+    string out; out.reserve(t.size());
+    for (size_t i = 0; i < t.size(); ) {
+        char c = t[i];
+        if ((c == 'c' || c == 'C') && (i == 0 || !isalnum((unsigned char)t[i - 1]))) {
+            size_t j = i + 1; int d = 0, val = 0;
+            while (j < t.size() && isdigit((unsigned char)t[j]) && d < 3) { val = val * 10 + (t[j] - '0'); j++; d++; }
+            if (d >= 2 && (j >= t.size() || !isdigit((unsigned char)t[j])) && val == from) { out += c; out += rep; i = j; continue; }
+        }
+        out += t[i]; i++;
+    }
+    return out;
+}
+// Renombra el slot en UN componente de ruta (carpeta/archivo): cNN y retratos chara_..._NN.ext
+static string renombra_slot_componente(const string& nm, int from, int to) {
+    string out = reemplaza_cNN(nm, from, to);
+    string low = minus(out);
+    if (low.compare(0, 6, "chara_") == 0) {
+        char rep[8]; snprintf(rep, sizeof rep, "%02d", to);
+        size_t punto = out.rfind('.');
+        if (punto != string::npos && punto >= 3 && out[punto - 3] == '_' &&
+            isdigit((unsigned char)out[punto - 2]) && isdigit((unsigned char)out[punto - 1])) {
+            int val = (out[punto - 2] - '0') * 10 + (out[punto - 1] - '0');
+            if (val == from) { out[punto - 2] = rep[0]; out[punto - 1] = rep[1]; }
+        }
+    }
+    return out;
+}
+// Copia recursiva dejando SOLO el slot 'from' y renombrando cada componente from->to.
+static int copiar_cambia_slot_rec(const string& o, const string& d, const string& rel, int from, int to) {
+    int n = 0;
+    DIR* dir = opendir(o.c_str());
+    if (!dir) return 0;
+    struct dirent* e;
+    while ((e = readdir(dir))) {
+        string nm = e->d_name;
+        if (nm == "." || nm == "..") continue;
+        string rr = rel.empty() ? nm : rel + "/" + nm;
+        if (ruta_otro_slot(rr, from)) continue;                    // de otro slot: se salta
+        string nmd = renombra_slot_componente(nm, from, to);       // renombra este componente
+        string oo = o + "/" + nm, dd = d + "/" + nmd;
+        if (es_dir(oo)) n += copiar_cambia_slot_rec(oo, dd, rr, from, to);
+        else { mkdirs(d); if (copiar(oo, dd)) n++; }
+    }
+    closedir(dir);
+    return n;
+}
+// Crea una COPIA del mod con la skin del slot 'from' movida al slot 'to'. Devuelve el nombre o "".
+static string crear_mod_cambia_slot(const string& mod, int from, int to) {
+    char a[8], b[8]; snprintf(a, sizeof a, "C%02d", from); snprintf(b, sizeof b, "C%02d", to);
+    string nombre = mod + " (" + a + " a " + b + ")";   // sin '>' : es ilegal en exFAT/FAT de la SD
+    if (existe(RUTA_MODS + "/" + nombre)) nombre += " " + ahora("%H%M%S");
+    int n = copiar_cambia_slot_rec(RUTA_MODS + "/" + mod, RUTA_MODS + "/" + nombre, "", from, to);
+    if (n > 0) {   // config.json: deja solo 'from' y renombra sus tokens a 'to'
+        string cfg = RUTA_MODS + "/" + nombre + "/config.json";
+        if (existe(cfg)) {
+            string filt = filtrar_config_slot(leer(cfg), from);
+            if (!filt.empty()) { filt = reemplaza_cNN(filt, from, to); escribir(cfg, filt); }
+        }
+    }
+    return n > 0 ? nombre : string();
+}
+
 static string nombre_usuario(const string& id) {
     // Sin nombres fijos: se muestra la consola por sus últimos dígitos.
     return "Consola " + id.substr(id.size() > 5 ? id.size() - 5 : 0);
