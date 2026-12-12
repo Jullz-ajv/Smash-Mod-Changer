@@ -517,7 +517,7 @@ static int copiar_cambia_slot_rec(const string& o, const string& d, const string
 // Crea una COPIA del mod con la skin del slot 'from' movida al slot 'to'. Devuelve el nombre o "".
 static string crear_mod_cambia_slot(const string& mod, int from, int to) {
     char a[8], b[8]; snprintf(a, sizeof a, "C%02d", from); snprintf(b, sizeof b, "C%02d", to);
-    string nombre = mod + " (" + a + "->" + b + ")";
+    string nombre = mod + " (" + a + " a " + b + ")";   // sin '>' : es ilegal en exFAT/FAT de la SD
     if (existe(RUTA_MODS + "/" + nombre)) nombre += " " + ahora("%H%M%S");
     int n = copiar_cambia_slot_rec(RUTA_MODS + "/" + mod, RUTA_MODS + "/" + nombre, "", from, to);
     if (n > 0) {   // config.json: deja solo 'from' y renombra sus tokens a 'to'

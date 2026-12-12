@@ -360,6 +360,9 @@ static int g_slot_actual = 0;
 static vector<string> g_pjs;
 static vector<int> g_lista_mods;
 static vector<int> g_cands;
+static bool g_pick_dest = false;   // overlay: elegir slot destino al "cambiar de slot"
+static int  g_pick_mi   = -1;      // mod seleccionado para mover
+static int  g_pick_slot = 0;       // slot destino resaltado (0..7)
 static vector<Problema> g_plug;
 static vector<Plug2> g_plugs;   // todos los plugins (activos + desactivados)
 
@@ -1537,16 +1540,25 @@ static void dejar_un_slot_ui() {
     g_pant = P_CHAR; g_sel = g_slot_actual; g_scroll = 0;
 }
 // Mover la skin del slot actual a OTRO slot: crea una copia renombrada (reversible, no borra el original).
-static void cambiar_slot_ui() {
+// Abre el selector visual de slot destino (C00..C07) para la skin seleccionada.
+static void cambiar_slot_abrir() {
     bool es = (g_idioma == L_ES);
     if (g_sel <= 0 || g_sel - 1 >= (int)g_cands.size()) { avisar(es ? "X: elige una skin de la lista (no 'original')." : "X: pick a skin (not 'original')."); return; }
-    int mi = g_cands[g_sel - 1];
+    g_pick_mi = g_cands[g_sel - 1];
+    // slot destino por defecto: el primer slot libre distinto al actual; si no hay, el siguiente
+    auto occ = ocupacion();
+    g_pick_slot = (g_slot_actual + 1) % 8;
+    for (int s = 0; s < 8; s++) if (s != g_slot_actual && occ[{g_pj_actual, s}].empty()) { g_pick_slot = s; break; }
+    g_pick_dest = true;
+    g_dirty = true;
+}
+
+// Crea la copia de la skin g_pick_mi movida del slot actual a 'to' y la deja lista.
+static void cambiar_slot_confirmar(int to) {
+    bool es = (g_idioma == L_ES);
+    int mi = g_pick_mi;
+    if (mi < 0 || mi >= (int)mods.size()) return;
     string origen = mods[mi].nombre;
-    string resp = pedir_texto(es ? "Mover la skin a que slot (0-7)" : "Move the skin to which slot (0-7)", "");
-    if (resp.empty()) return;
-    int to = atoi(resp.c_str());
-    if (to < 0 || to > 255) { avisar(es ? "Slot invalido (usa 0-7)." : "Invalid slot (use 0-7)."); return; }
-    if (to == g_slot_actual) { avisar(es ? "La skin ya esta en ese slot." : "The skin is already on that slot."); return; }
     std::set<string> activos_nom;
     for (int i : marcados) if (i >= 0 && i < (int)mods.size()) activos_nom.insert(mods[i].nombre);
     string copia = crear_mod_cambia_slot(origen, g_slot_actual, to);
@@ -1802,6 +1814,36 @@ static void pant_changelog() {
                                         : "A  download & install      B  cancel      (arrows: scroll)");
 }
 
+// Overlay modal para elegir el slot destino al cambiar una skin de slot.
+static void dibujar_pick_slot() {
+    bool es = (g_idioma == L_ES);
+    SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
+    SDL_SetRenderDrawColor(ren, 0, 0, 0, 175);
+    SDL_Rect full{0, 0, W, H}; SDL_RenderFillRect(ren, &full);
+    int pw = 824, ph = 320, px = (W - pw) / 2, py = (H - ph) / 2;
+    sombra(px, py, pw, ph, 16);
+    para_grad(px, py, pw, ph, 16, C_PANEL, C_PAR);
+    para_borde(px, py, pw, ph, 16, C_ORO);
+    string nom = (g_pick_mi >= 0 && g_pick_mi < (int)mods.size()) ? mods[g_pick_mi].nombre : string();
+    texto(f_med, es ? "Mover la skin a que slot:" : "Move the skin to which slot:", px + 30, py + 24, C_ORO, 0);
+    texto(f_sml, recorta(f_sml, nom, pw - 60), px + 30, py + 62, C_SUAVE, 0);
+    auto occ = ocupacion();
+    int cw = 182, ch = 72, gap = 16, gx = px + 30, gy = py + 104;
+    for (int s = 0; s < 8; s++) {
+        int col = s % 4, row = s / 4;
+        int x = gx + col * (cw + gap), y = gy + row * (ch + gap);
+        bool sel = s == g_pick_slot, actual = s == g_slot_actual, ocupado = !occ[{g_pj_actual, s}].empty();
+        if (sel) { sombra(x, y, cw, ch, 10); para_grad(x, y, cw, ch, 10, C_SEL_A, C_SEL_B); para_borde(x, y, cw, ch, 10, C_ORO); }
+        else para(x, y, cw, ch, 10, ocupado ? C_PAR : C_PANEL);
+        char cc[8]; snprintf(cc, sizeof cc, "C%02d", s);
+        texto(f_med, cc, x + cw / 2, y + 12, C_TXT, 1);
+        const char* et = actual ? (es ? "actual" : "current") : (ocupado ? (es ? "ocupado" : "taken") : (es ? "libre" : "free"));
+        texto(f_sml, et, x + cw / 2, y + 44, actual ? C_ORO : (ocupado ? C_SUAVE : C_VERDE), 1);
+    }
+    texto(f_sml, es ? "A  elegir       B  cancelar       (flechas / stick para moverte)"
+                    : "A  choose       B  cancel       (d-pad / stick to move)", px + 30, py + ph - 34, C_SUAVE, 0);
+}
+
 static void render() {
     g_hits.clear();
     fondo_pantalla();
@@ -1838,6 +1880,7 @@ static void render() {
         SDL_Rect full{0, 0, W, H};
         SDL_RenderFillRect(ren, &full);
     }
+    if (g_pick_dest) dibujar_pick_slot();   // selector de slot destino (encima de todo)
     SDL_RenderPresent(ren);
 }
 
@@ -2009,6 +2052,24 @@ int main(int argc, char** argv) {
                                                  : "No results for \"" + q + "\". R3 to edit the name.");
             g_sel = 0; g_scroll = 0; g_dirty = true;
         }
+
+        if (g_pick_dest) {   // selector de slot destino abierto: consume la entrada aqui
+            bool es = (g_idioma == L_ES);
+            if (kd & HidNpadButton_AnyLeft)  { g_pick_slot = (g_pick_slot + 7) % 8; g_dirty = true; }
+            if (kd & HidNpadButton_AnyRight) { g_pick_slot = (g_pick_slot + 1) % 8; g_dirty = true; }
+            if (kd & HidNpadButton_AnyUp)    { g_pick_slot = (g_pick_slot + 4) % 8; g_dirty = true; }
+            if (kd & HidNpadButton_AnyDown)  { g_pick_slot = (g_pick_slot + 4) % 8; g_dirty = true; }
+            if (kd & HidNpadButton_B) { g_pick_dest = false; g_dirty = true; }
+            if (kd & HidNpadButton_A) {
+                if (g_pick_slot == g_slot_actual) avisar(es ? "La skin ya esta en ese slot." : "The skin is already on that slot.");
+                else { g_pick_dest = false; cambiar_slot_confirmar(g_pick_slot); }
+                g_dirty = true;
+            }
+            if (g_dirty) { render(); g_dirty = false; }
+            svcSleepThread(16000000ULL);
+            continue;
+        }
+
         if (g_gb_buscando) g_dirty = true;   // anima el spinner mientras busca
 
         if (!datos_ok) {
@@ -2106,7 +2167,7 @@ int main(int argc, char** argv) {
                     avisar(g_idioma == L_ES ? "Choque resuelto: dejé 1 skin." : "Clash resolved: kept 1 skin.");
                 }
             } else if (g_pant == P_SLOT) {   // mover esta skin a otro slot
-                cambiar_slot_ui();
+                cambiar_slot_abrir();
             }
             g_dirty = true;
         }
