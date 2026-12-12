@@ -383,6 +383,29 @@ static bool ruta_otro_slot(const string& rel, int keep) {
     return algun && !tiene;
 }
 
+// --- progreso de copia (lo pinta la UI en tiempo real) ---
+static void (*g_copia_cb)(int done, int total) = nullptr;   // callback opcional (lo setea la UI)
+static int g_copia_total = 0, g_copia_hechos = 0;
+static void prog_tick() { g_copia_hechos++; if (g_copia_cb) g_copia_cb(g_copia_hechos, g_copia_total); }
+// Cuenta cuantos archivos se van a copiar quedandose SOLO con el slot 'keep' (mismo filtro que la copia).
+static int contar_slot_rec(const string& o, const string& rel, int keep) {
+    int n = 0;
+    DIR* dir = opendir(o.c_str());
+    if (!dir) return 0;
+    struct dirent* e;
+    while ((e = readdir(dir))) {
+        string nm = e->d_name;
+        if (nm == "." || nm == "..") continue;
+        string rr = rel.empty() ? nm : rel + "/" + nm;
+        if (ruta_otro_slot(rr, keep)) continue;
+        string oo = o + "/" + nm;
+        if (es_dir(oo)) n += contar_slot_rec(oo, rr, keep);
+        else n++;
+    }
+    closedir(dir);
+    return n;
+}
+
 static int copiar_un_slot_rec(const string& o, const string& d, const string& rel, int keep) {
     int n = 0;
     DIR* dir = opendir(o.c_str());
@@ -398,7 +421,7 @@ static int copiar_un_slot_rec(const string& o, const string& d, const string& re
             n += copiar_un_slot_rec(oo, dd, rr, keep);
         } else {
             mkdirs(d);
-            if (copiar(oo, dd)) n++;
+            if (copiar(oo, dd)) { n++; prog_tick(); }
         }
     }
     closedir(dir);
@@ -453,6 +476,7 @@ static string crear_mod_un_slot(const string& mod, int keep) {
     char suf[8]; snprintf(suf, sizeof suf, "C%02d", keep);
     string nombre = mod + " (solo " + string(suf) + ")";
     if (existe(RUTA_MODS + "/" + nombre)) nombre += " " + ahora("%H%M%S");
+    g_copia_total = contar_slot_rec(RUTA_MODS + "/" + mod, "", keep); g_copia_hechos = 0;
     int n = copiar_un_slot_rec(RUTA_MODS + "/" + mod, RUTA_MODS + "/" + nombre, "", keep);
     if (n > 0) {   // limpia config.json para que no queden referencias a otros slots
         string cfg = RUTA_MODS + "/" + nombre + "/config.json";
@@ -509,7 +533,7 @@ static int copiar_cambia_slot_rec(const string& o, const string& d, const string
         string nmd = renombra_slot_componente(nm, from, to);       // renombra este componente
         string oo = o + "/" + nm, dd = d + "/" + nmd;
         if (es_dir(oo)) n += copiar_cambia_slot_rec(oo, dd, rr, from, to);
-        else { mkdirs(d); if (copiar(oo, dd)) n++; }
+        else { mkdirs(d); if (copiar(oo, dd)) { n++; prog_tick(); } }
     }
     closedir(dir);
     return n;
@@ -519,6 +543,7 @@ static string crear_mod_cambia_slot(const string& mod, int from, int to) {
     char a[8], b[8]; snprintf(a, sizeof a, "C%02d", from); snprintf(b, sizeof b, "C%02d", to);
     string nombre = mod + " (" + a + " a " + b + ")";   // sin '>' : es ilegal en exFAT/FAT de la SD
     if (existe(RUTA_MODS + "/" + nombre)) nombre += " " + ahora("%H%M%S");
+    g_copia_total = contar_slot_rec(RUTA_MODS + "/" + mod, "", from); g_copia_hechos = 0;
     int n = copiar_cambia_slot_rec(RUTA_MODS + "/" + mod, RUTA_MODS + "/" + nombre, "", from, to);
     if (n > 0) {   // config.json: deja solo 'from' y renombra sus tokens a 'to'
         string cfg = RUTA_MODS + "/" + nombre + "/config.json";
