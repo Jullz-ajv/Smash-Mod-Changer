@@ -384,9 +384,9 @@ static bool ruta_otro_slot(const string& rel, int keep) {
 }
 
 // --- progreso de copia (lo pinta la UI en tiempo real) ---
-static void (*g_prog_cb)(int done, int total) = nullptr;   // callback opcional (lo setea la UI)
+static void (*g_copia_cb)(int done, int total) = nullptr;   // callback opcional (lo setea la UI)
 static int g_copia_total = 0, g_copia_hechos = 0;
-static void prog_tick() { g_copia_hechos++; if (g_prog_cb) g_prog_cb(g_copia_hechos, g_copia_total); }
+static void prog_tick() { g_copia_hechos++; if (g_copia_cb) g_copia_cb(g_copia_hechos, g_copia_total); }
 // Cuenta cuantos archivos se van a copiar quedandose SOLO con el slot 'keep' (mismo filtro que la copia).
 static int contar_slot_rec(const string& o, const string& rel, int keep) {
     int n = 0;

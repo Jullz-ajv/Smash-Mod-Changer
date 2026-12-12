@@ -1531,10 +1531,10 @@ static void ejecutar_op_slot(int tipo, const string& origen, int from, int to) {
     g_op_tipo = tipo; g_cargando = true;
     g_carga_hechos = 0; g_carga_total = 0; g_carga_ult = 0;
     render();   // overlay inicial ("preparando...")
-    g_prog_cb = prog_carga;   // la copia repinta la barra en tiempo real
+    g_copia_cb = prog_carga;   // la copia repinta la barra en tiempo real
     string copia = (tipo == 1) ? crear_mod_cambia_slot(origen, from, to)
                                : crear_mod_un_slot(origen, from);
-    g_prog_cb = nullptr;
+    g_copia_cb = nullptr;
     g_cargando = false;
     if (copia.empty()) {
         avisar(tipo == 1 ? (es ? "No pude crear la copia en el nuevo slot." : "Could not create the copy on the new slot.")
